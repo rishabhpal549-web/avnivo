@@ -440,12 +440,20 @@ export function Header() {
       {/* 3. Amazon-Style Category Navigation Sub-Bar (Second Row) */}
       <div className="bg-primary-900 border-t border-primary-800 text-white text-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto py-1.5 scrollbar-none">
-          {/* All Categories Button */}
+          {/* Product Categories Directory Button */}
+          <Link
+            href="/categories"
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-accent text-primary-950 font-bold shrink-0 hover:bg-accent/90 transition-colors shadow-sm"
+          >
+            <Menu className="w-3.5 h-3.5" />
+            <span>Product Categories</span>
+          </Link>
+
+          {/* All Products Shop Button */}
           <Link
             href="/shop"
             className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white/10 hover:bg-white/20 font-bold shrink-0 transition-colors"
           >
-            <Menu className="w-3.5 h-3.5 text-accent" />
             <span>All Products</span>
           </Link>
 
@@ -475,9 +483,18 @@ export function Header() {
       {mobileMenuOpen && (
         <div className="md:hidden bg-white border-b border-gray-200 px-4 py-4 space-y-4 shadow-xl">
           <div className="space-y-1">
-            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-2">
-              All 11 Product Categories
-            </span>
+            <div className="flex items-center justify-between mb-2 pb-1 border-b border-gray-100">
+              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
+                Product Categories
+              </span>
+              <Link
+                href="/categories"
+                onClick={() => setMobileMenuOpen(false)}
+                className="text-[11px] font-bold text-secondary hover:underline"
+              >
+                Browse All Categories →
+              </Link>
+            </div>
             {categories.map((c) => (
               <Link
                 key={c.id}

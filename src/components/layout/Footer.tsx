@@ -118,51 +118,71 @@ export function Footer() {
         {/* Col 2: Top Categories */}
         <div className="space-y-3">
           <h4 className="text-white font-bold text-sm tracking-wide uppercase font-display">
-            Categories
+            Product Categories
           </h4>
           <ul className="space-y-2">
             <li>
+              <Link href="/category/kitchen-accessories" className="hover:text-white transition-colors">
+                Kitchen Accessories
+              </Link>
+            </li>
+            <li>
+              <Link href="/category/mobile-accessories" className="hover:text-white transition-colors">
+                Mobile Accessories
+              </Link>
+            </li>
+            <li>
+              <Link href="/category/home-living" className="hover:text-white transition-colors">
+                Home &amp; Living
+              </Link>
+            </li>
+            <li>
               <Link href="/category/electronics-gadgets" className="hover:text-white transition-colors">
-                Electronics & Gadgets
+                Electronics &amp; Gadgets
               </Link>
             </li>
             <li>
-              <Link href="/category/fashion-clothing" className="hover:text-white transition-colors">
-                Fashion & Clothing
+              <Link href="/category/fashion-accessories" className="hover:text-white transition-colors">
+                Fashion Accessories
               </Link>
             </li>
             <li>
-              <Link href="/category/home-kitchen" className="hover:text-white transition-colors">
-                Home & Kitchen
+              <Link href="/category/fitness-accessories" className="hover:text-white transition-colors">
+                Fitness Accessories
               </Link>
             </li>
-            <li>
-              <Link href="/category/beauty-personal-care" className="hover:text-white transition-colors">
-                Beauty & Personal Care
-              </Link>
-            </li>
-            <li>
-              <Link href="/category/sports-fitness" className="hover:text-white transition-colors">
-                Sports & Fitness
-              </Link>
-            </li>
-            <li>
-              <Link href="/category/books-stationery" className="hover:text-white transition-colors">
-                Books & Stationery
+            <li className="pt-1.5 border-t border-white/10">
+              <Link href="/categories" className="text-accent font-bold hover:underline flex items-center gap-1 text-xs">
+                <span>Browse All Categories →</span>
               </Link>
             </li>
           </ul>
         </div>
 
-        {/* Col 3: Discovery & Compare */}
+        {/* Col 3: Discovery & About */}
         <div className="space-y-3">
           <h4 className="text-white font-bold text-sm tracking-wide uppercase font-display">
-            Quick Tools
+            Explore AVNIVO
           </h4>
           <ul className="space-y-2">
             <li>
-              <Link href="/affiliate-program" className="hover:text-accent transition-colors text-amber-300 font-bold flex items-center gap-1">
-                <span>🎁 Earn with AVNIVO (Partner Program)</span>
+              <Link href="/about" className="hover:text-white transition-colors font-medium">
+                About AVNIVO
+              </Link>
+            </li>
+            <li>
+              <Link href="/contact" className="hover:text-white transition-colors font-medium">
+                Contact Us &amp; Support
+              </Link>
+            </li>
+            <li>
+              <Link href="/blog" className="hover:text-white transition-colors font-medium">
+                Blog &amp; Buying Guides
+              </Link>
+            </li>
+            <li>
+              <Link href="/categories" className="hover:text-white transition-colors">
+                Product Categories Directory
               </Link>
             </li>
             <li>
@@ -172,7 +192,7 @@ export function Footer() {
             </li>
             <li>
               <Link href="/deals" className="hover:text-white transition-colors">
-                Best Deals & Discounts
+                Deals Under ₹299
               </Link>
             </li>
             <li>
@@ -181,18 +201,8 @@ export function Footer() {
               </Link>
             </li>
             <li>
-              <Link href="/blog" className="hover:text-white transition-colors">
-                Buying Guides & Reviews
-              </Link>
-            </li>
-            <li>
-              <Link href="/about" className="hover:text-white transition-colors">
-                About Our Platform
-              </Link>
-            </li>
-            <li>
-              <Link href="/contact" className="hover:text-white transition-colors">
-                Help Center & FAQ
+              <Link href="/affiliate-program" className="hover:text-accent transition-colors text-amber-300 font-bold flex items-center gap-1">
+                <span>🎁 Earn with AVNIVO</span>
               </Link>
             </li>
           </ul>
@@ -201,7 +211,7 @@ export function Footer() {
         {/* Col 4: Trust, Grievance & Legal */}
         <div className="space-y-3">
           <h4 className="text-white font-bold text-sm tracking-wide uppercase font-display">
-            Legal & Compliance
+            Legal &amp; Policies
           </h4>
           <ul className="space-y-2">
             <li>
@@ -216,7 +226,12 @@ export function Footer() {
             </li>
             <li>
               <Link href="/terms" className="hover:text-white transition-colors">
-                Terms & Conditions
+                Terms &amp; Conditions
+              </Link>
+            </li>
+            <li>
+              <Link href="/return-policy" className="hover:text-white transition-colors text-amber-300/90 font-medium">
+                Return &amp; Refund Policy
               </Link>
             </li>
             <li>
@@ -232,11 +247,6 @@ export function Footer() {
             <li>
               <Link href="/grievance-redressal" className="hover:text-white transition-colors">
                 Grievance Redressal (India)
-              </Link>
-            </li>
-            <li>
-              <Link href="/return-policy" className="hover:text-white transition-colors text-gray-400">
-                Return Policy (Future Store)
               </Link>
             </li>
           </ul>
