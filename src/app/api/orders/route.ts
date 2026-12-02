@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { evaluateCouponDiscount } from "@/lib/coupons";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,9 @@ export async function POST(req: NextRequest) {
     const {
       productId,
       quantity = 1,
+      selectedSize,
+      selectedColor,
+      couponCode,
       customerName,
       customerPhone,
       customerEmail,
@@ -51,10 +55,13 @@ export async function POST(req: NextRequest) {
     }
 
     const qty = Math.max(1, parseInt(quantity, 10) || 1);
+    const normalizedPm = ["UPI", "CARD"].includes(String(paymentMethod).toUpperCase())
+      ? String(paymentMethod).toUpperCase()
+      : "COD";
 
-    // 1. Fetch product to get verified price & title
+    // 1. Fetch product to get verified price, stock, and title
     const prodRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/Product?id=eq.${encodeURIComponent(productId)}&select=id,name,indicativePrice,images`,
+      `${SUPABASE_URL}/rest/v1/Product?id=eq.${encodeURIComponent(productId)}&select=id,name,indicativePrice,images,stockQuantity,availability`,
       {
         headers: getHeaders(),
         cache: "no-store",
@@ -71,8 +78,61 @@ export async function POST(req: NextRequest) {
     }
 
     const prod = prods[0];
+    const currentStock =
+      prod.stockQuantity !== undefined && prod.stockQuantity !== null ? Number(prod.stockQuantity) : 10;
+
+    if (prod.availability === "OUT_OF_STOCK" || currentStock <= 0) {
+      return NextResponse.json(
+        { error: "Sorry, this product is currently out of stock." },
+        { status: 400 }
+      );
+    }
+
+    if (qty > currentStock) {
+      return NextResponse.json(
+        { error: `Only ${currentStock} unit(s) available in stock.` },
+        { status: 400 }
+      );
+    }
+
     const unitPrice = Number(prod.indicativePrice) || 0;
-    const totalAmount = unitPrice * qty;
+    const subtotalAmount = unitPrice * qty;
+
+    // 2. Validate Coupon / Token Code server-side if supplied
+    let appliedCouponCode: string | null = null;
+    let appliedCouponId: string | null = null;
+    let appliedCouponUsedCount = 0;
+    let discountAmount = 0;
+
+    if (couponCode && String(couponCode).trim()) {
+      const cleanCode = String(couponCode).trim().toUpperCase();
+      const cpnRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/CouponOffer?code=eq.${encodeURIComponent(cleanCode)}&select=*`,
+        {
+          headers: getHeaders(),
+          cache: "no-store",
+        }
+      );
+
+      if (cpnRes.ok) {
+        const list = await cpnRes.json();
+        if (list && list.length > 0) {
+          const coupon = list[0];
+          const check = evaluateCouponDiscount(coupon, prod.id, subtotalAmount, normalizedPm);
+          if (!check.valid) {
+            return NextResponse.json({ error: check.error || "Invalid coupon code" }, { status: 400 });
+          }
+          appliedCouponCode = coupon.code;
+          appliedCouponId = coupon.id;
+          appliedCouponUsedCount = Number(coupon.usedCount) || 0;
+          discountAmount = check.discountAmount;
+        } else {
+          return NextResponse.json({ error: `Coupon code "${cleanCode}" not found.` }, { status: 400 });
+        }
+      }
+    }
+
+    const totalAmount = Math.max(0, subtotalAmount - discountAmount);
 
     let thumbImage = "";
     try {
@@ -82,13 +142,13 @@ export async function POST(req: NextRequest) {
       thumbImage = prod.images || "";
     }
 
-    // 2. Generate unique order IDs
+    // 3. Generate unique order IDs
     const nowIso = new Date().toISOString();
     const orderNumber = `AVN-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
     const orderId = `ord_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const itemId = `item_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
-    // 3. Insert Order
+    // 4. Insert Order
     const orderPayload = {
       id: orderId,
       orderNumber,
@@ -99,7 +159,10 @@ export async function POST(req: NextRequest) {
       city: (city || "").trim(),
       state: (state || "").trim(),
       pincode: pincode.trim(),
-      paymentMethod: paymentMethod.toUpperCase() === "UPI" ? "UPI" : "COD",
+      paymentMethod: normalizedPm,
+      couponCode: appliedCouponCode,
+      discountAmount,
+      subtotalAmount,
       notes: (notes || "").trim() || null,
       status: "PENDING",
       totalAmount,
@@ -120,7 +183,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Failed to place order in system" }, { status: 500 });
     }
 
-    // 4. Insert OrderItem
+    // 5. Insert OrderItem with selected size & color
     const itemPayload = {
       id: itemId,
       orderId,
@@ -129,6 +192,8 @@ export async function POST(req: NextRequest) {
       productImage: thumbImage,
       quantity: qty,
       unitPrice,
+      selectedSize: selectedSize ? String(selectedSize).trim() : null,
+      selectedColor: selectedColor ? String(selectedColor).trim() : null,
       createdAt: nowIso,
     };
 
@@ -143,6 +208,29 @@ export async function POST(req: NextRequest) {
       console.error("Failed to insert OrderItem:", createItemRes.status, errText);
     }
 
+    // 6. Decrement Product stockQuantity & increment Coupon usage safely
+    const remainingStock = Math.max(0, currentStock - qty);
+    await fetch(`${SUPABASE_URL}/rest/v1/Product?id=eq.${encodeURIComponent(prod.id)}`, {
+      method: "PATCH",
+      headers: getHeaders(),
+      body: JSON.stringify({
+        stockQuantity: remainingStock,
+        availability: remainingStock === 0 ? "OUT_OF_STOCK" : prod.availability,
+        updatedAt: nowIso,
+      }),
+    }).catch(() => {});
+
+    if (appliedCouponId) {
+      await fetch(`${SUPABASE_URL}/rest/v1/CouponOffer?id=eq.${encodeURIComponent(appliedCouponId)}`, {
+        method: "PATCH",
+        headers: getHeaders(),
+        body: JSON.stringify({
+          usedCount: appliedCouponUsedCount + 1,
+          updatedAt: nowIso,
+        }),
+      }).catch(() => {});
+    }
+
     return NextResponse.json({
       success: true,
       order: {
@@ -150,20 +238,22 @@ export async function POST(req: NextRequest) {
         orderNumber,
         productName: prod.name,
         quantity: qty,
-        unitPrice,
+        selectedSize: itemPayload.selectedSize,
+        selectedColor: itemPayload.selectedColor,
+        subtotalAmount,
+        couponCode: appliedCouponCode,
+        discountAmount,
         totalAmount,
-        customerName: customerName.trim(),
-        customerPhone: customerPhone.trim(),
-        customerAddress: customerAddress.trim(),
-        city: city || "",
-        state: state || "",
-        pincode: pincode.trim(),
         paymentMethod: orderPayload.paymentMethod,
-        createdAt: nowIso,
+        customerName: orderPayload.customerName,
+        customerPhone: orderPayload.customerPhone,
+        customerAddress: orderPayload.customerAddress,
+        city: orderPayload.city,
+        pincode: orderPayload.pincode,
       },
     });
   } catch (err: any) {
-    console.error("Order creation route error:", err);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    console.error("Order placement exception:", err);
+    return NextResponse.json({ error: err.message || "Internal server error" }, { status: 500 });
   }
 }

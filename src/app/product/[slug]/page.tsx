@@ -119,7 +119,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
         "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlicnpmaXdza2ZobGtmZGpieWZ2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUyNjY1NjcsImV4cCI6MjExMDg0MjU2N30.XQALfrWAZbazKNZJpbxXAYr9DBr7IUURKE45jjsfF3o";
 
       const res = await fetch(
-        `${supabaseUrl}/rest/v1/Product?slug=eq.${encodeURIComponent(params.slug)}&select=id,name,slug,description,shortDescription,indicativePrice,originalPrice,discountPercent,rating,reviewCount,isVerifiedRating,images,videoUrl,keyFeatures,specifications,availability,priceLastUpdated,brand:Brand(name),category:Category(name,slug),merchantOffers:MerchantOffer(id,merchantId,affiliateUrl,indicativePrice,originalPrice,discountPercent,availability,deliveryInfo,lastVerifiedAt,merchant:Merchant(id,name,slug,logoUrl))`,
+        `${supabaseUrl}/rest/v1/Product?slug=eq.${encodeURIComponent(params.slug)}&select=id,name,slug,description,shortDescription,indicativePrice,originalPrice,discountPercent,rating,reviewCount,isVerifiedRating,images,videoUrl,keyFeatures,specifications,stockQuantity,sizes,colors,warrantyInfo,returnPolicy,deliveryInfo,soldBy,customBrandName,codAvailable,availability,priceLastUpdated,brand:Brand(name),category:Category(name,slug),merchantOffers:MerchantOffer(id,merchantId,affiliateUrl,indicativePrice,originalPrice,discountPercent,availability,deliveryInfo,lastVerifiedAt,merchant:Merchant(id,name,slug,logoUrl))`,
         {
           headers: {
             apikey: supabaseKey,
@@ -165,13 +165,52 @@ export default async function ProductPage({ params }: ProductPageProps) {
     keyFeatures = [];
   }
 
+  let sizes: string[] = [];
+  try {
+    const s = typeof product.sizes === "string" ? JSON.parse(product.sizes) : product.sizes;
+    if (Array.isArray(s)) sizes = s;
+  } catch {}
+
+  let colors: string[] = [];
+  try {
+    const c = typeof product.colors === "string" ? JSON.parse(product.colors) : product.colors;
+    if (Array.isArray(c)) colors = c;
+  } catch {}
+
+  // Fetch active coupons/offers applicable to this product or all products
+  let activeCoupons: any[] = [];
+  try {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://ibrzfiwskfhlkfdjbyfv.supabase.co";
+    const supabaseKey =
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlicnpmaXdza2ZobGtmZGpieWZ2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUyNjY1NjcsImV4cCI6MjExMDg0MjU2N30.XQALfrWAZbazKNZJpbxXAYr9DBr7IUURKE45jjsfF3o";
+
+    const couponRes = await fetch(
+      `${supabaseUrl}/rest/v1/CouponOffer?isActive=eq.true&select=id,code,title,description,offerCategory,discountType,discountValue,maxDiscount,minOrderAmount,applicableProductId,paymentMethodFilter,usageLimit,usedCount,expiresAt&order=createdAt.desc`,
+      {
+        headers: { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` },
+        cache: "no-store",
+      }
+    );
+    if (couponRes.ok) {
+      const list = await couponRes.json();
+      const now = Date.now();
+      activeCoupons = (list || []).filter((c: any) => {
+        if (c.expiresAt && new Date(c.expiresAt).getTime() < now) return false;
+        if (c.usageLimit && c.usedCount >= c.usageLimit) return false;
+        if (c.applicableProductId && c.applicableProductId !== product.id) return false;
+        return true;
+      });
+    }
+  } catch {}
+
   const formattedProduct = {
     id: product.id,
     name: product.name,
     slug: product.slug,
     description: product.description,
     shortDescription: product.shortDescription,
-    brandName: product.brand?.name || null,
+    brandName: product.customBrandName || product.brand?.name || null,
     categoryName: product.category?.name || "Accessories",
     categorySlug: product.category?.slug || "accessories",
     parentCategoryName: product.category?.parent?.name || null,
@@ -186,6 +225,15 @@ export default async function ProductPage({ params }: ProductPageProps) {
     isVerifiedRating: product.isVerifiedRating ?? true,
     specifications,
     keyFeatures,
+    stockQuantity: product.stockQuantity !== undefined && product.stockQuantity !== null ? Number(product.stockQuantity) : 10,
+    sizes,
+    colors,
+    warrantyInfo: product.warrantyInfo || null,
+    returnPolicy: product.returnPolicy || null,
+    deliveryInfo: product.deliveryInfo || null,
+    soldBy: product.soldBy || null,
+    codAvailable: product.codAvailable !== undefined ? Boolean(product.codAvailable) : true,
+    activeCoupons,
     availability: product.availability || "IN_STOCK",
     priceLastUpdated: product.priceLastUpdated || new Date().toISOString(),
     offers: (product.merchantOffers || []).map((o: any) => ({

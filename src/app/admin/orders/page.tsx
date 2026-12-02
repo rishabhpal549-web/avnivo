@@ -368,6 +368,20 @@ export default function AdminOrdersPage() {
                           <div className="text-[11px] text-gray-500">
                             Qty: <strong className="text-primary">{item.quantity}</strong> × {formatINR(item.unitPrice)}
                           </div>
+                          {(item.selectedSize || item.selectedColor) && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {item.selectedSize && (
+                                <span className="text-[10px] font-bold bg-white border border-gray-200 px-1.5 py-0.5 rounded text-primary">
+                                  Size: {item.selectedSize}
+                                </span>
+                              )}
+                              {item.selectedColor && (
+                                <span className="text-[10px] font-bold bg-white border border-gray-200 px-1.5 py-0.5 rounded text-primary">
+                                  Color: {item.selectedColor}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     ))
@@ -385,8 +399,20 @@ export default function AdminOrdersPage() {
 
                     <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-white border border-gray-200">
                       <span className="text-secondary">●</span>
-                      <span>{order.paymentMethod === "COD" ? "Cash on Delivery" : "UPI / Online"}</span>
+                      <span>
+                        {order.paymentMethod === "COD"
+                          ? "Cash on Delivery"
+                          : order.paymentMethod === "CARD"
+                          ? "Card / Bank Offer"
+                          : "UPI / Online"}
+                      </span>
                     </div>
+
+                    {order.couponCode && (
+                      <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                        🎟️ Coupon: {order.couponCode} (-{formatINR(order.discountAmount || 0)})
+                      </div>
+                    )}
 
                     {order.notes && (
                       <div className="text-[11px] text-gray-500 bg-white p-2 rounded-lg border border-gray-200">
@@ -396,6 +422,11 @@ export default function AdminOrdersPage() {
                   </div>
 
                   <div className="pt-2 border-t border-gray-200/80">
+                    {order.discountAmount > 0 && order.subtotalAmount && (
+                      <div className="text-[10px] text-gray-400 line-through">
+                        Subtotal: {formatINR(order.subtotalAmount)}
+                      </div>
+                    )}
                     <span className="text-[11px] text-gray-400 block">Total Amount:</span>
                     <span className="text-base font-black text-primary font-display">
                       {formatINR(order.totalAmount)}

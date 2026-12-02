@@ -81,6 +81,21 @@ export default function AdminProductsPage() {
   const [isBestDeal, setIsBestDeal] = useState(false);
   const [isTopPick, setIsTopPick] = useState(false);
 
+  // Amazon-style Seller, Stock, Size & Spec Fields
+  const [stockQuantity, setStockQuantity] = useState("10");
+  const [sizesInput, setSizesInput] = useState("");
+  const [colorsInput, setColorsInput] = useState("");
+  const [customBrandName, setCustomBrandName] = useState("");
+  const [warrantyInfo, setWarrantyInfo] = useState("Warranty Policy");
+  const [returnPolicy, setReturnPolicy] = useState("7 Days Returnable");
+  const [deliveryInfo, setDeliveryInfo] = useState("Free Delivery (3-5 Days)");
+  const [soldBy, setSoldBy] = useState("AVNIVO Direct");
+  const [codAvailable, setCodAvailable] = useState(true);
+  const [keyFeaturesText, setKeyFeaturesText] = useState("");
+  const [specRows, setSpecRows] = useState<{ key: string; value: string }[]>([
+    { key: "", value: "" },
+  ]);
+
   // Merchant Offers
   const [offers, setOffers] = useState<OfferFormData[]>([]);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -161,6 +176,17 @@ export default function AdminProductsPage() {
     setIsTrending(false);
     setIsBestDeal(false);
     setIsTopPick(false);
+    setStockQuantity("10");
+    setSizesInput("");
+    setColorsInput("");
+    setCustomBrandName("");
+    setWarrantyInfo("1 Year Brand Warranty");
+    setReturnPolicy("7 Days Returnable");
+    setDeliveryInfo("Free Delivery (3-5 Days)");
+    setSoldBy("AVNIVO Direct");
+    setCodAvailable(true);
+    setKeyFeaturesText("");
+    setSpecRows([{ key: "", value: "" }]);
     setFormError("");
     setUploadError("");
     setVideoUploadError("");
@@ -212,6 +238,45 @@ export default function AdminProductsPage() {
     setIsTrending(Boolean(p.isTrending));
     setIsBestDeal(Boolean(p.isBestDeal));
     setIsTopPick(Boolean(p.isTopPick));
+    setStockQuantity(p.stockQuantity !== undefined && p.stockQuantity !== null ? String(p.stockQuantity) : "10");
+
+    let parsedSizes: string[] = [];
+    try {
+      const s = typeof p.sizes === "string" ? JSON.parse(p.sizes) : p.sizes;
+      if (Array.isArray(s)) parsedSizes = s;
+    } catch {}
+    setSizesInput(parsedSizes.join(", "));
+
+    let parsedColors: string[] = [];
+    try {
+      const c = typeof p.colors === "string" ? JSON.parse(p.colors) : p.colors;
+      if (Array.isArray(c)) parsedColors = c;
+    } catch {}
+    setColorsInput(parsedColors.join(", "));
+
+    setCustomBrandName(p.customBrandName || p.brand?.name || "");
+    setWarrantyInfo(p.warrantyInfo || "1 Year Brand Warranty");
+    setReturnPolicy(p.returnPolicy || "7 Days Returnable");
+    setDeliveryInfo(p.deliveryInfo || "Free Delivery (3-5 Days)");
+    setSoldBy(p.soldBy || "AVNIVO Direct");
+    setCodAvailable(p.codAvailable !== undefined ? Boolean(p.codAvailable) : true);
+
+    let parsedFeats: string[] = [];
+    try {
+      const f = typeof p.keyFeatures === "string" ? JSON.parse(p.keyFeatures) : p.keyFeatures;
+      if (Array.isArray(f)) parsedFeats = f;
+    } catch {}
+    setKeyFeaturesText(parsedFeats.join("\n"));
+
+    let parsedSpecs: { key: string; value: string }[] = [];
+    try {
+      const sp = typeof p.specifications === "string" ? JSON.parse(p.specifications) : p.specifications;
+      if (sp && typeof sp === "object" && !Array.isArray(sp)) {
+        parsedSpecs = Object.entries(sp).map(([k, v]) => ({ key: k, value: String(v) }));
+      }
+    } catch {}
+    setSpecRows(parsedSpecs.length > 0 ? parsedSpecs : [{ key: "", value: "" }]);
+
     setFormError("");
     setUploadError("");
 
@@ -478,15 +543,45 @@ export default function AdminProductsPage() {
         ? [singleUrlInput.trim()]
         : ["https://images.unsplash.com/photo-1590794056226-79ef3a8147e1?w=600&auto=format&fit=crop&q=80"];
 
+    const parsedSizes = sizesInput
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const parsedColors = colorsInput
+      .split(",")
+      .map((c) => c.trim())
+      .filter(Boolean);
+    const parsedKeyFeatures = keyFeaturesText
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const parsedSpecs: Record<string, string> = {};
+    specRows.forEach((row) => {
+      if (row.key.trim() && row.value.trim()) {
+        parsedSpecs[row.key.trim()] = row.value.trim();
+      }
+    });
+
     const payload = {
       name,
       categoryId,
+      customBrandName: customBrandName.trim() || null,
       indicativePrice: parseFloat(indicativePrice),
       originalPrice: originalPrice ? parseFloat(originalPrice) : parseFloat(indicativePrice),
       images: finalImages,
       videoUrl: videoUrl.trim() || null,
       description: description || name,
       shortDescription,
+      stockQuantity: parseInt(stockQuantity, 10) >= 0 ? parseInt(stockQuantity, 10) : 10,
+      sizes: parsedSizes,
+      colors: parsedColors,
+      warrantyInfo: warrantyInfo.trim() || null,
+      returnPolicy: returnPolicy.trim() || null,
+      deliveryInfo: deliveryInfo.trim() || null,
+      soldBy: soldBy.trim() || null,
+      codAvailable,
+      keyFeatures: parsedKeyFeatures,
+      specifications: parsedSpecs,
       availability,
       isFeatured,
       isTrending,
@@ -547,7 +642,15 @@ export default function AdminProductsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start sm:self-auto">
+        <div className="flex items-center gap-2.5 flex-wrap self-start sm:self-auto">
+          <Link
+            href="/admin/coupons"
+            className="inline-flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-bold px-3 py-2.5 rounded-xl shadow-sm transition-all"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+            <span>Coupons &amp; Offers</span>
+          </Link>
+
           <button
             onClick={fetchProducts}
             disabled={loading}
@@ -706,6 +809,19 @@ export default function AdminProductsPage() {
                             {formatINR(p.originalPrice)}
                           </div>
                         )}
+                        <div className="mt-1 flex items-center gap-1 flex-wrap">
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                              (p.stockQuantity ?? 10) <= 0
+                                ? "bg-red-50 text-red-700 border border-red-200"
+                                : (p.stockQuantity ?? 10) <= 3
+                                ? "bg-amber-50 text-amber-700 border border-amber-200"
+                                : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            }`}
+                          >
+                            Qty: {p.stockQuantity ?? 10}
+                          </span>
+                        </div>
                       </td>
 
                       <td className="py-3 px-4">
@@ -834,8 +950,8 @@ export default function AdminProductsPage() {
                 />
               </div>
 
-              {/* Category & Pricing */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {/* Category, Brand & Pricing */}
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
                 <div>
                   <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">
                     Category *
@@ -857,7 +973,20 @@ export default function AdminProductsPage() {
 
                 <div>
                   <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">
-                    Indicative Price (₹) *
+                    Brand / Store Name
+                  </label>
+                  <input
+                    type="text"
+                    value={customBrandName}
+                    onChange={(e) => setCustomBrandName(e.target.value)}
+                    placeholder="e.g. Seiko, boAt, AVNIVO"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs focus:ring-2 focus:ring-secondary/20 focus:border-secondary outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">
+                    Selling / Offer Price (₹) *
                   </label>
                   <input
                     type="number"
@@ -882,6 +1011,75 @@ export default function AdminProductsPage() {
                     placeholder="499"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs focus:ring-2 focus:ring-secondary/20 focus:border-secondary outline-none"
                   />
+                </div>
+              </div>
+
+              {/* Stock Quantity, Sizes & Colors (Amazon-Style Inventory & Variants) */}
+              <div className="bg-blue-50/40 p-4 rounded-2xl border border-blue-100 space-y-3.5">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="text-[11px] font-extrabold text-primary uppercase tracking-wider">
+                    Inventory Stock, Sizes &amp; Color Variants
+                  </span>
+                  <span className="text-[10px] text-secondary font-semibold">
+                    Amazon-style buy box &amp; variant pills
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">
+                      Available Stock Quantity *
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={stockQuantity}
+                      onChange={(e) => setStockQuantity(e.target.value)}
+                      placeholder="e.g. 15"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs bg-white focus:border-secondary outline-none font-bold"
+                    />
+                    <p className="text-[10px] text-gray-400 mt-1">
+                      0 = Out of Stock • Auto-reduces on orders
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">
+                      Available Sizes (Comma Separated)
+                    </label>
+                    <input
+                      type="text"
+                      value={sizesInput}
+                      onChange={(e) => setSizesInput(e.target.value)}
+                      placeholder="e.g. S, M, L, XL or 40mm, 42mm"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs bg-white focus:border-secondary outline-none"
+                    />
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {["S, M, L, XL", "6, 7, 8, 9, 10", "Free Size", "40mm, 42mm"].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setSizesInput(preset)}
+                          className="text-[9px] px-1.5 py-0.5 bg-white border border-gray-200 hover:border-secondary rounded text-gray-600 font-semibold"
+                        >
+                          +{preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">
+                      Available Colors (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={colorsInput}
+                      onChange={(e) => setColorsInput(e.target.value)}
+                      placeholder="e.g. Black, Silver, Gold"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-xs bg-white focus:border-secondary outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1102,7 +1300,7 @@ export default function AdminProductsPage() {
 
               <div>
                 <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">
-                  Detailed Description
+                  Detailed Description (About This Item)
                 </label>
                 <textarea
                   rows={3}
@@ -1111,6 +1309,142 @@ export default function AdminProductsPage() {
                   placeholder="Describe material, compatibility, pack contents, and practical daily use..."
                   className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-xs focus:border-secondary outline-none"
                 />
+              </div>
+
+              {/* Top Highlights (Amazon Bullet Checkmarks) */}
+              <div>
+                <label className="block text-[11px] font-bold text-gray-600 uppercase mb-1">
+                  Top Highlights / Key Features (1 Bullet per Line)
+                </label>
+                <textarea
+                  rows={3}
+                  value={keyFeaturesText}
+                  onChange={(e) => setKeyFeaturesText(e.target.value)}
+                  placeholder={"Stainless steel strap withstands daily wear and water\nWater-resistant up to 100 meters\n100% Genuine product with sealed packaging"}
+                  className="w-full px-3.5 py-2 rounded-xl border border-gray-200 text-xs focus:border-secondary outline-none"
+                />
+              </div>
+
+              {/* Technical Specifications Table Builder */}
+              <div className="bg-surface p-4 rounded-2xl border border-gray-200/80 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="block text-[11px] font-bold text-primary uppercase">
+                    Product Specifications (e.g. Dial Color, Material, Weight)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setSpecRows((prev) => [...prev, { key: "", value: "" }])}
+                    className="text-[11px] font-bold text-secondary hover:underline"
+                  >
+                    + Add Spec Row
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {specRows.map((row, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                      <input
+                        type="text"
+                        value={row.key}
+                        onChange={(e) => {
+                          const next = [...specRows];
+                          next[idx].key = e.target.value;
+                          setSpecRows(next);
+                        }}
+                        placeholder="Attribute (e.g. Material)"
+                        className="col-span-5 px-2.5 py-1.5 bg-white rounded-lg border border-gray-200 text-xs outline-none focus:border-secondary"
+                      />
+                      <input
+                        type="text"
+                        value={row.value}
+                        onChange={(e) => {
+                          const next = [...specRows];
+                          next[idx].value = e.target.value;
+                          setSpecRows(next);
+                        }}
+                        placeholder="Value (e.g. Stainless Steel)"
+                        className="col-span-6 px-2.5 py-1.5 bg-white rounded-lg border border-gray-200 text-xs outline-none focus:border-secondary"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSpecRows((prev) =>
+                            prev.length > 1 ? prev.filter((_, i) => i !== idx) : [{ key: "", value: "" }]
+                          )
+                        }
+                        className="col-span-1 p-1.5 text-gray-400 hover:text-red-600 flex justify-center"
+                        title="Remove spec"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Amazon-Style Seller, Warranty, Return & Delivery Badges */}
+              <div className="bg-surface p-4 rounded-2xl border border-gray-200/80 space-y-3">
+                <span className="text-[11px] font-bold text-primary uppercase block">
+                  Seller Info, Warranty, Returns &amp; Delivery Badges
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">
+                      Sold By / Seller Name
+                    </label>
+                    <input
+                      type="text"
+                      value={soldBy}
+                      onChange={(e) => setSoldBy(e.target.value)}
+                      placeholder="AVNIVO Direct"
+                      className="w-full px-3 py-2 bg-white rounded-xl border border-gray-200 text-xs outline-none focus:border-secondary"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">
+                      Delivery Timeline
+                    </label>
+                    <input
+                      type="text"
+                      value={deliveryInfo}
+                      onChange={(e) => setDeliveryInfo(e.target.value)}
+                      placeholder="Free Delivery (3-5 Days)"
+                      className="w-full px-3 py-2 bg-white rounded-xl border border-gray-200 text-xs outline-none focus:border-secondary"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">
+                      Warranty Policy
+                    </label>
+                    <input
+                      type="text"
+                      value={warrantyInfo}
+                      onChange={(e) => setWarrantyInfo(e.target.value)}
+                      placeholder="e.g. 1 Year Brand Warranty"
+                      className="w-full px-3 py-2 bg-white rounded-xl border border-gray-200 text-xs outline-none focus:border-secondary"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">
+                      Return / Replacement Policy
+                    </label>
+                    <input
+                      type="text"
+                      value={returnPolicy}
+                      onChange={(e) => setReturnPolicy(e.target.value)}
+                      placeholder="e.g. 7 Days Returnable"
+                      className="w-full px-3 py-2 bg-white rounded-xl border border-gray-200 text-xs outline-none focus:border-secondary"
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs font-semibold text-primary cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={codAvailable}
+                    onChange={(e) => setCodAvailable(e.target.checked)}
+                    className="rounded text-secondary"
+                  />
+                  <span>Pay on Delivery (Cash on Delivery) Available</span>
+                </label>
               </div>
 
               {/* Merchant Offers Section */}

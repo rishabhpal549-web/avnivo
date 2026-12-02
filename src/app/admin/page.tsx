@@ -91,6 +91,14 @@ export default function AdminOverviewPage() {
           </button>
 
           <Link
+            href="/admin/coupons"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold transition-all"
+          >
+            <Tag className="w-3.5 h-3.5 text-amber-600" />
+            <span>Coupons &amp; Offers</span>
+          </Link>
+
+          <Link
             href="/admin/products"
             className="inline-flex items-center gap-1.5 px-4 py-2 bg-secondary hover:bg-secondary-dark text-white rounded-xl text-xs font-bold shadow-sm transition-all"
           >

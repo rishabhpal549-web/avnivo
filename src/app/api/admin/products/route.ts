@@ -25,7 +25,7 @@ export async function GET() {
   }
 
   try {
-    const endpoint = `${SUPABASE_URL}/rest/v1/Product?select=id,name,slug,description,shortDescription,indicativePrice,originalPrice,discountPercent,rating,reviewCount,isVerifiedRating,images,videoUrl,keyFeatures,specifications,isFeatured,isTrending,isBestDeal,isTopPick,availability,priceLastUpdated,createdAt,updatedAt,categoryId,brandId,category:Category(id,name,nameHindi,slug),brand:Brand(id,name,slug),merchantOffers:MerchantOffer(id,merchantId,indicativePrice,originalPrice,discountPercent,availability,deliveryInfo,lastVerifiedAt,affiliateUrl,merchant:Merchant(id,name,slug,logoUrl))&order=createdAt.desc`;
+    const endpoint = `${SUPABASE_URL}/rest/v1/Product?select=id,name,slug,description,shortDescription,indicativePrice,originalPrice,discountPercent,rating,reviewCount,isVerifiedRating,images,videoUrl,keyFeatures,specifications,stockQuantity,sizes,colors,warrantyInfo,returnPolicy,deliveryInfo,soldBy,customBrandName,codAvailable,isFeatured,isTrending,isBestDeal,isTopPick,availability,priceLastUpdated,createdAt,updatedAt,categoryId,brandId,category:Category(id,name,nameHindi,slug),brand:Brand(id,name,slug),merchantOffers:MerchantOffer(id,merchantId,indicativePrice,originalPrice,discountPercent,availability,deliveryInfo,lastVerifiedAt,affiliateUrl,merchant:Merchant(id,name,slug,logoUrl))&order=createdAt.desc`;
 
     const res = await fetch(endpoint, {
       headers: getHeaders(),
@@ -59,6 +59,7 @@ export async function POST(req: NextRequest) {
       description,
       shortDescription,
       brandId,
+      customBrandName,
       categoryId,
       images,
       videoUrl,
@@ -66,6 +67,14 @@ export async function POST(req: NextRequest) {
       originalPrice,
       specifications,
       keyFeatures,
+      stockQuantity,
+      sizes,
+      colors,
+      warrantyInfo,
+      returnPolicy,
+      deliveryInfo,
+      soldBy,
+      codAvailable,
       availability,
       isFeatured,
       isTrending,
@@ -94,6 +103,8 @@ export async function POST(req: NextRequest) {
     const productId = `p_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const nowIso = new Date().toISOString();
 
+    const parsedStock = stockQuantity !== undefined && stockQuantity !== "" ? Math.max(0, parseInt(stockQuantity, 10) || 0) : 10;
+
     const productPayload = {
       id: productId,
       name,
@@ -101,6 +112,7 @@ export async function POST(req: NextRequest) {
       description: description || name,
       shortDescription: shortDescription || null,
       brandId: brandId || null,
+      customBrandName: customBrandName ? String(customBrandName).trim() : null,
       categoryId,
       images: JSON.stringify(Array.isArray(images) ? images : [images || "https://images.unsplash.com/photo-1590794056226-79ef3a8147e1"]),
       videoUrl: videoUrl || null,
@@ -108,8 +120,16 @@ export async function POST(req: NextRequest) {
       originalPrice: numOriginal,
       discountPercent,
       specifications: JSON.stringify(specifications || {}),
-      keyFeatures: JSON.stringify(keyFeatures || []),
-      availability: availability || "IN_STOCK",
+      keyFeatures: JSON.stringify(Array.isArray(keyFeatures) ? keyFeatures : []),
+      stockQuantity: parsedStock,
+      sizes: JSON.stringify(Array.isArray(sizes) ? sizes : []),
+      colors: JSON.stringify(Array.isArray(colors) ? colors : []),
+      warrantyInfo: warrantyInfo ? String(warrantyInfo).trim() : null,
+      returnPolicy: returnPolicy ? String(returnPolicy).trim() : null,
+      deliveryInfo: deliveryInfo ? String(deliveryInfo).trim() : null,
+      soldBy: soldBy ? String(soldBy).trim() : null,
+      codAvailable: codAvailable !== undefined ? Boolean(codAvailable) : true,
+      availability: availability || (parsedStock === 0 ? "OUT_OF_STOCK" : "IN_STOCK"),
       isFeatured: Boolean(isFeatured),
       isTrending: Boolean(isTrending),
       isBestDeal: Boolean(isBestDeal),

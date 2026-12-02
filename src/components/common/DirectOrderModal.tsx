@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   X,
   ShoppingBag,
@@ -11,10 +11,12 @@ import {
   Banknote,
   Send,
   Loader2,
-  Clock,
   MapPin,
   Phone,
   User,
+  TicketPercent,
+  Smartphone,
+  Check,
 } from "lucide-react";
 import { formatINR } from "@/lib/utils";
 
@@ -27,11 +29,40 @@ interface DirectOrderModalProps {
     indicativePrice: number;
     originalPrice?: number;
     images?: string[];
+    stockQuantity?: number;
+    sizes?: string[];
+    colors?: string[];
+    codAvailable?: boolean;
   };
+  initialQuantity?: number;
+  initialSize?: string;
+  initialColor?: string;
+  activeCoupons?: any[];
+  preselectedCouponCode?: string;
 }
 
-export function DirectOrderModal({ isOpen, onClose, product }: DirectOrderModalProps) {
-  const [quantity, setQuantity] = useState(1);
+export function DirectOrderModal({
+  isOpen,
+  onClose,
+  product,
+  initialQuantity = 1,
+  initialSize = "",
+  initialColor = "",
+  activeCoupons = [],
+  preselectedCouponCode = "",
+}: DirectOrderModalProps) {
+  const sizes = Array.isArray(product.sizes) ? product.sizes : [];
+  const colors = Array.isArray(product.colors) ? product.colors : [];
+  const maxStock =
+    product.stockQuantity !== undefined && product.stockQuantity !== null
+      ? Math.max(1, Number(product.stockQuantity))
+      : 10;
+  const codAllowed = product.codAvailable !== false;
+
+  const [quantity, setQuantity] = useState(initialQuantity);
+  const [selectedSize, setSelectedSize] = useState(initialSize || sizes[0] || "");
+  const [selectedColor, setSelectedColor] = useState(initialColor || colors[0] || "");
+
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
@@ -39,18 +70,111 @@ export function DirectOrderModal({ isOpen, onClose, product }: DirectOrderModalP
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
   const [pincode, setPincode] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<"COD" | "UPI">("COD");
+  const [paymentMethod, setPaymentMethod] = useState<"COD" | "UPI" | "CARD">(
+    codAllowed ? "COD" : "UPI"
+  );
   const [notes, setNotes] = useState("");
+
+  // Coupon / Token state
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    title: string;
+    discountAmount: number;
+  } | null>(null);
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponError, setCouponError] = useState("");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [orderSuccess, setOrderSuccess] = useState<any>(null);
 
-  if (!isOpen) return null;
-
   const unitPrice = Number(product.indicativePrice) || 0;
-  const totalAmount = unitPrice * quantity;
+  const subtotalAmount = unitPrice * quantity;
+  const discountAmount = appliedCoupon ? appliedCoupon.discountAmount : 0;
+  const totalAmount = Math.max(0, subtotalAmount - discountAmount);
   const thumbImage = product.images?.[0] || "";
+
+  const validateCouponCode = async (
+    codeToTest: string,
+    subAmt: number,
+    pm: "COD" | "UPI" | "CARD"
+  ) => {
+    const clean = codeToTest.trim().toUpperCase();
+    if (!clean) return;
+    setCouponLoading(true);
+    setCouponError("");
+    try {
+      const res = await fetch("/api/coupons", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: clean,
+          productId: product.id,
+          subtotalAmount: subAmt,
+          paymentMethod: pm,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAppliedCoupon(null);
+        setCouponError(data.error || "Invalid coupon code.");
+      } else {
+        setAppliedCoupon({
+          code: data.coupon.code,
+          title: data.coupon.title,
+          discountAmount: data.discountAmount,
+        });
+        setCouponInput(data.coupon.code);
+        setCouponError("");
+      }
+    } catch {
+      setCouponError("Could not validate coupon code.");
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      setQuantity(Math.min(maxStock, Math.max(1, initialQuantity)));
+      setSelectedSize(initialSize || sizes[0] || "");
+      setSelectedColor(initialColor || colors[0] || "");
+      setError("");
+      setOrderSuccess(null);
+      if (preselectedCouponCode) {
+        const matched = activeCoupons.find(
+          (c: any) => c.code?.toUpperCase() === preselectedCouponCode.toUpperCase()
+        );
+        const targetPm: "COD" | "UPI" | "CARD" =
+          matched?.paymentMethodFilter === "UPI"
+            ? "UPI"
+            : matched?.paymentMethodFilter === "CARD"
+            ? "CARD"
+            : codAllowed
+            ? "COD"
+            : "UPI";
+        setPaymentMethod(targetPm);
+        setCouponInput(preselectedCouponCode);
+        validateCouponCode(preselectedCouponCode, unitPrice * initialQuantity, targetPm);
+      } else {
+        setCouponInput("");
+        setAppliedCoupon(null);
+        setCouponError("");
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  // Re-evaluate coupon when quantity or payment method changes
+  useEffect(() => {
+    if (isOpen && appliedCoupon?.code) {
+      validateCouponCode(appliedCoupon.code, subtotalAmount, paymentMethod);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quantity, paymentMethod]);
+
+  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,6 +205,9 @@ export function DirectOrderModal({ isOpen, onClose, product }: DirectOrderModalP
         body: JSON.stringify({
           productId: product.id,
           quantity,
+          selectedSize: selectedSize || null,
+          selectedColor: selectedColor || null,
+          couponCode: appliedCoupon?.code || null,
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
           customerEmail: customerEmail.trim() || null,
@@ -106,25 +233,36 @@ export function DirectOrderModal({ isOpen, onClose, product }: DirectOrderModalP
     }
   };
 
+  const getPaymentLabel = (pm: string) => {
+    if (pm === "UPI") return "UPI (GPay / PhonePe / Paytm)";
+    if (pm === "CARD") return "Credit / Debit Card (Payment Link)";
+    return "Cash on Delivery";
+  };
+
   const getWhatsAppLink = (order: any) => {
+    const sizeText = order.selectedSize ? `\n📏 *Size:* ${order.selectedSize}` : "";
+    const colorText = order.selectedColor ? `\n🎨 *Colour:* ${order.selectedColor}` : "";
+    const couponText = order.couponCode
+      ? `\n🎟️ *Coupon Applied:* ${order.couponCode} (-${formatINR(order.discountAmount || 0)})`
+      : "";
     const text = encodeURIComponent(
       `Hello AVNIVO Store! 🛍️\nI just placed an order on avnivo.in!\n\n` +
-      `📦 *Order ID:* ${order.orderNumber}\n` +
-      `🏷️ *Product:* ${order.productName}\n` +
-      `🔢 *Quantity:* ${order.quantity}\n` +
-      `💰 *Total Amount:* ${formatINR(order.totalAmount)}\n` +
-      `💳 *Payment:* ${order.paymentMethod === "COD" ? "Cash on Delivery" : "UPI / Online"}\n` +
-      `👤 *Name:* ${order.customerName}\n` +
-      `📞 *Phone:* ${order.customerPhone}\n` +
-      `📍 *Delivery Address:* ${order.customerAddress}, ${order.city || ""} - ${order.pincode}\n\n` +
-      `Please confirm my order and share dispatch details!`
+        `📦 *Order ID:* ${order.orderNumber}\n` +
+        `🏷️ *Product:* ${order.productName}${sizeText}${colorText}\n` +
+        `🔢 *Quantity:* ${order.quantity}${couponText}\n` +
+        `💰 *Final Amount:* ${formatINR(order.totalAmount)}\n` +
+        `💳 *Payment:* ${getPaymentLabel(order.paymentMethod)}\n` +
+        `👤 *Name:* ${order.customerName}\n` +
+        `📞 *Phone:* ${order.customerPhone}\n` +
+        `📍 *Delivery Address:* ${order.customerAddress}, ${order.city || ""} - ${order.pincode}\n\n` +
+        `Please confirm my order and share dispatch details!`
     );
     return `https://wa.me/919519572366?text=${text}`;
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-gray-100 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-gray-100 overflow-hidden my-auto">
         {/* Header */}
         <div className="bg-gradient-to-r from-primary to-primary-light text-white px-5 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -134,7 +272,9 @@ export function DirectOrderModal({ isOpen, onClose, product }: DirectOrderModalP
                 {orderSuccess ? "Order Confirmed! 🎉" : "Order Directly from AVNIVO Store"}
               </h3>
               <p className="text-[11px] text-gray-300">
-                {orderSuccess ? "Your order has been recorded" : "Fast delivery across India • Verified Genuine"}
+                {orderSuccess
+                  ? "Your order has been recorded"
+                  : "Fast delivery across India • Coupons & Offers Supported"}
               </p>
             </div>
           </div>
@@ -161,29 +301,51 @@ export function DirectOrderModal({ isOpen, onClose, product }: DirectOrderModalP
                 Order Placed Successfully!
               </h4>
               <p className="text-xs text-gray-500 mt-1">
-                Order Number: <strong className="text-primary font-mono bg-gray-100 px-2 py-0.5 rounded">{orderSuccess.orderNumber}</strong>
+                Order Number:{" "}
+                <strong className="text-primary font-mono bg-gray-100 px-2 py-0.5 rounded">
+                  {orderSuccess.orderNumber}
+                </strong>
               </p>
             </div>
 
             <div className="bg-surface rounded-2xl p-4 text-left border border-gray-200 text-xs space-y-2">
               <div className="flex justify-between items-center border-b pb-2">
                 <span className="text-gray-500">Product:</span>
-                <span className="font-bold text-primary truncate max-w-[200px]">{orderSuccess.productName}</span>
+                <span className="font-bold text-primary truncate max-w-[220px]">
+                  {orderSuccess.productName}
+                </span>
               </div>
+              {(orderSuccess.selectedSize || orderSuccess.selectedColor) && (
+                <div className="flex justify-between items-center border-b pb-2">
+                  <span className="text-gray-500">Variant:</span>
+                  <span className="font-bold text-primary">
+                    {[orderSuccess.selectedSize, orderSuccess.selectedColor].filter(Boolean).join(" • ")}
+                  </span>
+                </div>
+              )}
+              {orderSuccess.couponCode && (
+                <div className="flex justify-between items-center border-b pb-2 text-emerald-700">
+                  <span>Offer ({orderSuccess.couponCode}):</span>
+                  <span className="font-bold">-{formatINR(orderSuccess.discountAmount || 0)}</span>
+                </div>
+              )}
               <div className="flex justify-between items-center border-b pb-2">
-                <span className="text-gray-500">Quantity & Total:</span>
-                <span className="font-bold text-primary">{orderSuccess.quantity} pcs • {formatINR(orderSuccess.totalAmount)}</span>
+                <span className="text-gray-500">Quantity &amp; Total:</span>
+                <span className="font-bold text-primary">
+                  {orderSuccess.quantity} pcs • {formatINR(orderSuccess.totalAmount)}
+                </span>
               </div>
               <div className="flex justify-between items-center border-b pb-2">
                 <span className="text-gray-500">Payment Mode:</span>
                 <span className="font-bold text-secondary bg-blue-50 px-2 py-0.5 rounded">
-                  {orderSuccess.paymentMethod === "COD" ? "Cash on Delivery" : "UPI / Online"}
+                  {getPaymentLabel(orderSuccess.paymentMethod)}
                 </span>
               </div>
               <div className="flex justify-between items-start pt-1">
                 <span className="text-gray-500 shrink-0">Deliver To:</span>
                 <span className="font-medium text-right text-gray-700 ml-4">
-                  {orderSuccess.customerName}, {orderSuccess.customerAddress}, {orderSuccess.city} ({orderSuccess.pincode})
+                  {orderSuccess.customerName}, {orderSuccess.customerAddress}, {orderSuccess.city} (
+                  {orderSuccess.pincode})
                 </span>
               </div>
             </div>
@@ -196,71 +358,116 @@ export function DirectOrderModal({ isOpen, onClose, product }: DirectOrderModalP
                 className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl shadow-md transition-all text-xs sm:text-sm"
               >
                 <Send className="w-4 h-4" />
-                <span>Send Order Details to WhatsApp Support</span>
+                <span>
+                  {orderSuccess.paymentMethod === "COD"
+                    ? "Send Order Details to WhatsApp Support"
+                    : "Get Instant UPI / Card Payment Link on WhatsApp"}
+                </span>
               </a>
 
               <button
                 onClick={onClose}
                 className="w-full py-2.5 px-4 text-xs font-semibold text-gray-500 hover:text-primary transition-colors"
               >
-                Close & Continue Shopping
+                Close &amp; Continue Shopping
               </button>
             </div>
           </div>
         ) : (
           /* Order Form */
-          <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+          <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
             {/* Product Summary Card */}
-            <div className="flex items-center gap-3 bg-surface p-3 rounded-2xl border border-gray-200">
-              {thumbImage ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={thumbImage}
-                  alt={product.name}
-                  className="w-14 h-14 object-contain rounded-xl bg-white p-1 border border-gray-200 shrink-0"
-                />
-              ) : (
-                <div className="w-14 h-14 rounded-xl bg-white border border-gray-200 flex items-center justify-center shrink-0">
-                  <ShoppingBag className="w-6 h-6 text-gray-400" />
-                </div>
-              )}
-              <div className="flex-1 min-w-0">
-                <h4 className="text-xs font-bold text-primary truncate leading-tight">
-                  {product.name}
-                </h4>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-sm font-black text-primary font-display">
-                    {formatINR(unitPrice)}
-                  </span>
-                  {product.originalPrice && product.originalPrice > unitPrice && (
-                    <span className="text-[11px] text-gray-400 line-through">
-                      {formatINR(product.originalPrice)}
+            <div className="bg-surface p-3 rounded-2xl border border-gray-200 space-y-2.5">
+              <div className="flex items-center gap-3">
+                {thumbImage ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={thumbImage}
+                    alt={product.name}
+                    className="w-14 h-14 object-contain rounded-xl bg-white p-1 border border-gray-200 shrink-0"
+                  />
+                ) : (
+                  <div className="w-14 h-14 rounded-xl bg-white border border-gray-200 flex items-center justify-center shrink-0">
+                    <ShoppingBag className="w-6 h-6 text-gray-400" />
+                  </div>
+                )}
+                <div className="flex-1 min-w-0">
+                  <h4 className="text-xs font-bold text-primary truncate leading-tight">
+                    {product.name}
+                  </h4>
+                  <div className="flex items-baseline gap-2 mt-1">
+                    <span className="text-sm font-black text-primary font-display">
+                      {formatINR(unitPrice)}
                     </span>
-                  )}
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded">
-                    Free Delivery
-                  </span>
+                    {product.originalPrice && product.originalPrice > unitPrice && (
+                      <span className="text-[11px] text-gray-400 line-through">
+                        {formatINR(product.originalPrice)}
+                      </span>
+                    )}
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded">
+                      In Stock ({maxStock})
+                    </span>
+                  </div>
+                </div>
+
+                {/* Quantity Counter */}
+                <div className="flex items-center border border-gray-300 rounded-lg bg-white overflow-hidden shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                    className="px-2.5 py-1 text-sm font-bold text-gray-600 hover:bg-gray-100"
+                  >
+                    -
+                  </button>
+                  <span className="px-2 text-xs font-bold text-primary">{quantity}</span>
+                  <button
+                    type="button"
+                    onClick={() => setQuantity(Math.min(maxStock, quantity + 1))}
+                    className="px-2.5 py-1 text-sm font-bold text-gray-600 hover:bg-gray-100"
+                  >
+                    +
+                  </button>
                 </div>
               </div>
 
-              {/* Quantity Counter */}
-              <div className="flex items-center border border-gray-300 rounded-lg bg-white overflow-hidden shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  className="px-2.5 py-1 text-sm font-bold text-gray-600 hover:bg-gray-100"
-                >
-                  -
-                </button>
-                <span className="px-2 text-xs font-bold text-primary">{quantity}</span>
-                <button
-                  type="button"
-                  onClick={() => setQuantity(quantity + 1)}
-                  className="px-2.5 py-1 text-sm font-bold text-gray-600 hover:bg-gray-100"
-                >
-                  +
-                </button>
-              </div>
+              {/* Size & Color Pills inside Checkout */}
+              {(sizes.length > 0 || colors.length > 0) && (
+                <div className="pt-2 border-t border-gray-200/70 flex flex-wrap gap-3 text-[11px]">
+                  {sizes.length > 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-gray-500 font-semibold">Size:</span>
+                      <select
+                        value={selectedSize}
+                        onChange={(e) => setSelectedSize(e.target.value)}
+                        className="px-2 py-1 rounded-lg border border-gray-300 bg-white font-bold text-primary text-[11px] outline-none"
+                      >
+                        {sizes.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {colors.length > 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-gray-500 font-semibold">Colour:</span>
+                      <select
+                        value={selectedColor}
+                        onChange={(e) => setSelectedColor(e.target.value)}
+                        className="px-2 py-1 rounded-lg border border-gray-300 bg-white font-bold text-primary text-[11px] outline-none"
+                      >
+                        {colors.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {error && (
@@ -272,7 +479,7 @@ export function DirectOrderModal({ isOpen, onClose, product }: DirectOrderModalP
             {/* Customer Contact Details */}
             <div className="space-y-3">
               <span className="text-xs font-bold text-primary uppercase tracking-wider block">
-                1. Delivery & Contact Details
+                1. Delivery &amp; Contact Details
               </span>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -344,21 +551,17 @@ export function DirectOrderModal({ isOpen, onClose, product }: DirectOrderModalP
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold text-gray-600 block mb-1">
-                    City
-                  </label>
+                  <label className="text-[11px] font-semibold text-gray-600 block mb-1">City</label>
                   <input
                     type="text"
-                    placeholder="e.g. Lucknow"
+                    placeholder="e.g. Varanasi"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
                     className="w-full text-xs px-3 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-secondary/30"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold text-gray-600 block mb-1">
-                    State
-                  </label>
+                  <label className="text-[11px] font-semibold text-gray-600 block mb-1">State</label>
                   <input
                     type="text"
                     placeholder="e.g. UP"
@@ -376,46 +579,159 @@ export function DirectOrderModal({ isOpen, onClose, product }: DirectOrderModalP
                 2. Choose Payment Mode
               </span>
 
-              <div className="grid grid-cols-2 gap-3">
-                <label
-                  onClick={() => setPaymentMethod("COD")}
-                  className={`p-3 rounded-xl border cursor-pointer flex items-center gap-2.5 transition-all ${
-                    paymentMethod === "COD"
-                      ? "border-secondary bg-blue-50/50 ring-2 ring-secondary/20"
-                      : "border-gray-200 hover:border-gray-300"
-                  }`}
-                >
-                  <Banknote className="w-5 h-5 text-emerald-600 shrink-0" />
-                  <div>
-                    <div className="text-xs font-bold text-primary">Cash on Delivery</div>
-                    <div className="text-[10px] text-gray-500">Pay cash at doorstep</div>
-                  </div>
-                </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {codAllowed && (
+                  <label
+                    onClick={() => setPaymentMethod("COD")}
+                    className={`p-2.5 rounded-xl border cursor-pointer flex items-center gap-2 transition-all ${
+                      paymentMethod === "COD"
+                        ? "border-secondary bg-blue-50/50 ring-2 ring-secondary/20"
+                        : "border-gray-200 hover:border-gray-300"
+                    }`}
+                  >
+                    <Banknote className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div>
+                      <div className="text-[11px] font-bold text-primary">Cash on Delivery</div>
+                      <div className="text-[9px] text-gray-500">Pay at doorstep</div>
+                    </div>
+                  </label>
+                )}
 
                 <label
                   onClick={() => setPaymentMethod("UPI")}
-                  className={`p-3 rounded-xl border cursor-pointer flex items-center gap-2.5 transition-all ${
+                  className={`p-2.5 rounded-xl border cursor-pointer flex items-center gap-2 transition-all ${
                     paymentMethod === "UPI"
                       ? "border-secondary bg-blue-50/50 ring-2 ring-secondary/20"
                       : "border-gray-200 hover:border-gray-300"
                   }`}
                 >
-                  <CreditCard className="w-5 h-5 text-secondary shrink-0" />
+                  <Smartphone className="w-4 h-4 text-secondary shrink-0" />
                   <div>
-                    <div className="text-xs font-bold text-primary">UPI / Online</div>
-                    <div className="text-[10px] text-gray-500">GPay, PhonePe, Paytm</div>
+                    <div className="text-[11px] font-bold text-primary">UPI / QR</div>
+                    <div className="text-[9px] text-gray-500">GPay, PhonePe</div>
+                  </div>
+                </label>
+
+                <label
+                  onClick={() => setPaymentMethod("CARD")}
+                  className={`p-2.5 rounded-xl border cursor-pointer flex items-center gap-2 transition-all ${
+                    paymentMethod === "CARD"
+                      ? "border-secondary bg-blue-50/50 ring-2 ring-secondary/20"
+                      : "border-gray-200 hover:border-gray-300"
+                  }`}
+                >
+                  <CreditCard className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <div>
+                    <div className="text-[11px] font-bold text-primary">Card / Bank</div>
+                    <div className="text-[9px] text-gray-500">Pay Link / Card</div>
                   </div>
                 </label>
               </div>
             </div>
 
+            {/* 3. Coupon / Token / Bank Offer Box */}
+            <div className="space-y-2 pt-2 border-t border-gray-100">
+              <span className="text-xs font-bold text-primary uppercase tracking-wider flex items-center gap-1.5">
+                <TicketPercent className="w-3.5 h-3.5 text-orange-600" />
+                <span>3. Apply Coupon / Token Code</span>
+              </span>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={couponInput}
+                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                  placeholder="Enter token code (e.g. AVNIVO50)"
+                  className="flex-1 px-3 py-2 rounded-xl border border-gray-300 text-xs font-mono font-bold uppercase focus:outline-none focus:border-secondary"
+                />
+                {appliedCoupon ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppliedCoupon(null);
+                      setCouponInput("");
+                      setCouponError("");
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-red-50 text-red-700 border border-red-200 text-xs font-bold hover:bg-red-100"
+                  >
+                    Remove
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={couponLoading || !couponInput.trim()}
+                    onClick={() => validateCouponCode(couponInput, subtotalAmount, paymentMethod)}
+                    className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 disabled:opacity-40"
+                  >
+                    {couponLoading ? "..." : "Apply"}
+                  </button>
+                )}
+              </div>
+
+              {couponError && (
+                <p className="text-[11px] text-red-600 font-semibold">{couponError}</p>
+              )}
+
+              {appliedCoupon && (
+                <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-xs text-emerald-800 font-semibold">
+                  <span className="flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    Code <strong>{appliedCoupon.code}</strong> applied ({appliedCoupon.title})
+                  </span>
+                  <span className="font-black">-{formatINR(appliedCoupon.discountAmount)}</span>
+                </div>
+              )}
+
+              {/* Quick Tap Chips for Available Offers */}
+              {activeCoupons.length > 0 && !appliedCoupon && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {activeCoupons.map((c: any) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        const targetPm: "COD" | "UPI" | "CARD" =
+                          c.paymentMethodFilter === "UPI"
+                            ? "UPI"
+                            : c.paymentMethodFilter === "CARD"
+                            ? "CARD"
+                            : paymentMethod;
+                        if (targetPm !== paymentMethod) setPaymentMethod(targetPm);
+                        setCouponInput(c.code);
+                        validateCouponCode(c.code, subtotalAmount, targetPm);
+                      }}
+                      className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition-colors"
+                    >
+                      Tap to Apply: <span className="font-mono">{c.code}</span> (
+                      {c.discountType === "FIXED"
+                        ? `${formatINR(c.discountValue)} OFF`
+                        : `${c.discountValue}% OFF`}
+                      )
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Order Total & Place Order Button */}
-            <div className="pt-3 border-t border-gray-100 space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-gray-500">Total Payable Amount:</span>
-                <span className="text-lg font-black text-primary font-display">
-                  {formatINR(totalAmount)}
-                </span>
+            <div className="pt-3 border-t border-gray-100 space-y-2.5">
+              <div className="space-y-1 text-xs">
+                <div className="flex justify-between text-gray-500">
+                  <span>Item Subtotal ({quantity} × {formatINR(unitPrice)}):</span>
+                  <span>{formatINR(subtotalAmount)}</span>
+                </div>
+                {discountAmount > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>Offer Discount ({appliedCoupon?.code}):</span>
+                    <span>-{formatINR(discountAmount)}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between pt-1 border-t border-dashed border-gray-200">
+                  <span className="font-bold text-primary">Total Payable Amount:</span>
+                  <span className="text-lg font-black text-primary font-display">
+                    {formatINR(totalAmount)}
+                  </span>
+                </div>
               </div>
 
               <button

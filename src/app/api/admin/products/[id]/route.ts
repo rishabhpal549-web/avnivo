@@ -27,7 +27,7 @@ export async function GET(
   }
 
   try {
-    const endpoint = `${SUPABASE_URL}/rest/v1/Product?id=eq.${encodeURIComponent(params.id)}&select=id,name,slug,description,shortDescription,indicativePrice,originalPrice,discountPercent,rating,reviewCount,isVerifiedRating,images,videoUrl,keyFeatures,specifications,isFeatured,isTrending,isBestDeal,isTopPick,availability,priceLastUpdated,createdAt,updatedAt,categoryId,brandId,category:Category(id,name,nameHindi,slug),brand:Brand(id,name,slug),merchantOffers:MerchantOffer(id,merchantId,indicativePrice,originalPrice,discountPercent,availability,deliveryInfo,lastVerifiedAt,affiliateUrl,merchant:Merchant(id,name,slug,logoUrl))`;
+    const endpoint = `${SUPABASE_URL}/rest/v1/Product?id=eq.${encodeURIComponent(params.id)}&select=id,name,slug,description,shortDescription,indicativePrice,originalPrice,discountPercent,rating,reviewCount,isVerifiedRating,images,videoUrl,keyFeatures,specifications,stockQuantity,sizes,colors,warrantyInfo,returnPolicy,deliveryInfo,soldBy,customBrandName,codAvailable,isFeatured,isTrending,isBestDeal,isTopPick,availability,priceLastUpdated,createdAt,updatedAt,categoryId,brandId,category:Category(id,name,nameHindi,slug),brand:Brand(id,name,slug),merchantOffers:MerchantOffer(id,merchantId,indicativePrice,originalPrice,discountPercent,availability,deliveryInfo,lastVerifiedAt,affiliateUrl,merchant:Merchant(id,name,slug,logoUrl))`;
 
     const res = await fetch(endpoint, {
       headers: getHeaders(),
@@ -66,10 +66,21 @@ export async function PUT(
       shortDescription,
       categoryId,
       brandId,
+      customBrandName,
       indicativePrice,
       originalPrice,
       images,
       videoUrl,
+      specifications,
+      keyFeatures,
+      stockQuantity,
+      sizes,
+      colors,
+      warrantyInfo,
+      returnPolicy,
+      deliveryInfo,
+      soldBy,
+      codAvailable,
       availability,
       isFeatured,
       isTrending,
@@ -94,6 +105,7 @@ export async function PUT(
     if (shortDescription !== undefined) updateData.shortDescription = shortDescription;
     if (categoryId !== undefined) updateData.categoryId = categoryId;
     if (brandId !== undefined) updateData.brandId = brandId || null;
+    if (customBrandName !== undefined) updateData.customBrandName = customBrandName ? String(customBrandName).trim() : null;
     if (indPrice !== undefined) updateData.indicativePrice = indPrice;
     if (origPrice !== undefined) {
       updateData.originalPrice = origPrice;
@@ -103,6 +115,26 @@ export async function PUT(
       updateData.images = JSON.stringify(Array.isArray(images) ? images : [images]);
     }
     if (videoUrl !== undefined) updateData.videoUrl = videoUrl || null;
+    if (specifications !== undefined) {
+      updateData.specifications = JSON.stringify(specifications || {});
+    }
+    if (keyFeatures !== undefined) {
+      updateData.keyFeatures = JSON.stringify(Array.isArray(keyFeatures) ? keyFeatures : []);
+    }
+    if (stockQuantity !== undefined && stockQuantity !== "") {
+      updateData.stockQuantity = Math.max(0, parseInt(stockQuantity, 10) || 0);
+    }
+    if (sizes !== undefined) {
+      updateData.sizes = JSON.stringify(Array.isArray(sizes) ? sizes : []);
+    }
+    if (colors !== undefined) {
+      updateData.colors = JSON.stringify(Array.isArray(colors) ? colors : []);
+    }
+    if (warrantyInfo !== undefined) updateData.warrantyInfo = warrantyInfo ? String(warrantyInfo).trim() : null;
+    if (returnPolicy !== undefined) updateData.returnPolicy = returnPolicy ? String(returnPolicy).trim() : null;
+    if (deliveryInfo !== undefined) updateData.deliveryInfo = deliveryInfo ? String(deliveryInfo).trim() : null;
+    if (soldBy !== undefined) updateData.soldBy = soldBy ? String(soldBy).trim() : null;
+    if (codAvailable !== undefined) updateData.codAvailable = Boolean(codAvailable);
     if (availability !== undefined) updateData.availability = availability;
     if (isFeatured !== undefined) updateData.isFeatured = Boolean(isFeatured);
     if (isTrending !== undefined) updateData.isTrending = Boolean(isTrending);

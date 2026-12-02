@@ -91,6 +91,15 @@ model Product {
   metaTitle        String?
   metaDescription  String?
   videoUrl         String?
+  stockQuantity    Int             @default(10)
+  sizes            String          @default("[]") // JSON array string
+  colors           String          @default("[]") // JSON array string
+  warrantyInfo     String?
+  returnPolicy     String?
+  deliveryInfo     String?
+  soldBy           String?
+  customBrandName  String?
+  codAvailable     Boolean         @default(true)
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 
@@ -255,6 +264,9 @@ model Order {
   state             String?
   pincode           String?
   paymentMethod     String?     @default("COD")
+  couponCode        String?
+  discountAmount    Float       @default(0)
+  subtotalAmount    Float?
   notes             String?
   status            String      @default("PENDING") // PENDING, PAID, PROCESSING, SHIPPED, DELIVERED, CANCELLED
   totalAmount       Float
@@ -268,16 +280,38 @@ model Order {
 }
 
 model OrderItem {
-  id           String   @id @default(cuid())
-  orderId      String
-  order        Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId    String
-  product      Product  @relation(fields: [productId], references: [id])
-  productTitle String?
-  productImage String?
-  quantity     Int      @default(1)
-  unitPrice    Float
-  createdAt    DateTime @default(now())
+  id            String   @id @default(cuid())
+  orderId       String
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id])
+  productTitle  String?
+  productImage  String?
+  quantity      Int      @default(1)
+  unitPrice     Float
+  selectedSize  String?
+  selectedColor String?
+  createdAt     DateTime @default(now())
+}
+
+model CouponOffer {
+  id                  String    @id @default(cuid())
+  code                String    @unique
+  title               String
+  description         String?
+  offerCategory       String    @default("COUPON") // COUPON, BANK_CARD, UPI_OFFER, SPECIAL_TOKEN
+  discountType        String    @default("PERCENT") // PERCENT, FIXED
+  discountValue       Float     @default(0)
+  maxDiscount         Float?
+  minOrderAmount      Float     @default(0)
+  applicableProductId String?
+  paymentMethodFilter String    @default("ALL") // ALL, UPI, COD, CARD
+  isActive            Boolean   @default(true)
+  usageLimit          Int?
+  usedCount           Int       @default(0)
+  expiresAt           DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 }
 
 model Seller {

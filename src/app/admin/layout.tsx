@@ -29,6 +29,7 @@ import {
   LogOut,
   ShieldCheck,
   ShoppingBag,
+  TicketPercent,
 } from "lucide-react";
 
 interface NavGroup {
@@ -48,6 +49,7 @@ const NAV_GROUPS: NavGroup[] = [
       { name: "Overview", href: "/admin", icon: LayoutDashboard },
       { name: "Customer Orders", href: "/admin/orders", icon: ShoppingBag, badge: "New" },
       { name: "Products", href: "/admin/products", icon: Package },
+      { name: "Coupons & Offers", href: "/admin/coupons", icon: TicketPercent, badge: "New" },
       { name: "Affiliate Offers", href: "/admin/offers", icon: Tag },
       { name: "Categories", href: "/admin/categories", icon: Layers },
     ],
