@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { evaluateCouponDiscount } from "@/lib/coupons";
+import { isProductEmiEligible, calculateEmiPlan } from "@/lib/emi";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,7 @@ export async function POST(req: NextRequest) {
       state,
       pincode,
       paymentMethod = "COD",
+      emiTenureMonths,
       notes,
     } = body;
 
@@ -55,13 +57,13 @@ export async function POST(req: NextRequest) {
     }
 
     const qty = Math.max(1, parseInt(quantity, 10) || 1);
-    const normalizedPm = ["UPI", "CARD"].includes(String(paymentMethod).toUpperCase())
+    const normalizedPm = ["UPI", "CARD", "EMI"].includes(String(paymentMethod).toUpperCase())
       ? String(paymentMethod).toUpperCase()
       : "COD";
 
-    // 1. Fetch product to get verified price, stock, and title
+    // 1. Fetch product to get verified price, stock, and EMI settings
     const prodRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/Product?id=eq.${encodeURIComponent(productId)}&select=id,name,indicativePrice,images,stockQuantity,availability`,
+      `${SUPABASE_URL}/rest/v1/Product?id=eq.${encodeURIComponent(productId)}&select=id,name,indicativePrice,images,stockQuantity,availability,emiEnabled,noCostEmi,emiInterestRate`,
       {
         headers: getHeaders(),
         cache: "no-store",
@@ -134,6 +136,28 @@ export async function POST(req: NextRequest) {
 
     const totalAmount = Math.max(0, subtotalAmount - discountAmount);
 
+    // 2.5 Validate & calculate EMI plan server-side if paymentMethod === "EMI"
+    let isEmi = false;
+    let emiPlanData: ReturnType<typeof calculateEmiPlan> | null = null;
+
+    if (normalizedPm === "EMI") {
+      const eligible = isProductEmiEligible(
+        totalAmount,
+        prod.emiEnabled,
+        prod.noCostEmi
+      );
+      if (!eligible) {
+        return NextResponse.json(
+          { error: "EMI is not eligible for this order amount or product." },
+          { status: 400 }
+        );
+      }
+      const requestedTenure = Math.max(3, Math.min(24, parseInt(emiTenureMonths, 10) || 6));
+      const rate = prod.emiInterestRate !== undefined && prod.emiInterestRate !== null ? Number(prod.emiInterestRate) : 15;
+      emiPlanData = calculateEmiPlan(totalAmount, requestedTenure, rate, Boolean(prod.noCostEmi));
+      isEmi = true;
+    }
+
     let thumbImage = "";
     try {
       const parsed = JSON.parse(prod.images);
@@ -163,6 +187,12 @@ export async function POST(req: NextRequest) {
       couponCode: appliedCouponCode,
       discountAmount,
       subtotalAmount,
+      isEmi,
+      emiTenureMonths: emiPlanData ? emiPlanData.months : null,
+      emiMonthlyAmount: emiPlanData ? emiPlanData.monthlyEmi : null,
+      emiInterestRate: emiPlanData ? emiPlanData.annualRate : null,
+      emiTotalPayable: emiPlanData ? emiPlanData.totalPayable : null,
+      emiPlanLabel: emiPlanData ? emiPlanData.label : null,
       notes: (notes || "").trim() || null,
       status: "PENDING",
       totalAmount,
@@ -245,6 +275,12 @@ export async function POST(req: NextRequest) {
         discountAmount,
         totalAmount,
         paymentMethod: orderPayload.paymentMethod,
+        isEmi,
+        emiTenureMonths: orderPayload.emiTenureMonths,
+        emiMonthlyAmount: orderPayload.emiMonthlyAmount,
+        emiInterestRate: orderPayload.emiInterestRate,
+        emiTotalPayable: orderPayload.emiTotalPayable,
+        emiPlanLabel: orderPayload.emiPlanLabel,
         customerName: orderPayload.customerName,
         customerPhone: orderPayload.customerPhone,
         customerAddress: orderPayload.customerAddress,

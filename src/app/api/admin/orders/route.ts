@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const endpoint = `${SUPABASE_URL}/rest/v1/Order?select=id,orderNumber,customerName,customerPhone,customerEmail,customerAddress,city,state,pincode,paymentMethod,couponCode,discountAmount,subtotalAmount,notes,status,totalAmount,currency,createdAt,updatedAt,items:OrderItem(id,productId,productTitle,productImage,quantity,unitPrice,selectedSize,selectedColor)&order=createdAt.desc`;
+    const endpoint = `${SUPABASE_URL}/rest/v1/Order?select=id,orderNumber,customerName,customerPhone,customerEmail,customerAddress,city,state,pincode,paymentMethod,couponCode,discountAmount,subtotalAmount,isEmi,emiTenureMonths,emiMonthlyAmount,emiInterestRate,emiTotalPayable,emiPlanLabel,notes,status,totalAmount,currency,createdAt,updatedAt,items:OrderItem(id,productId,productTitle,productImage,quantity,unitPrice,selectedSize,selectedColor)&order=createdAt.desc`;
 
     const res = await fetch(endpoint, {
       headers: getHeaders(),

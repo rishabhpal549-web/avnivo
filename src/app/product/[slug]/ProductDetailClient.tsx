@@ -25,8 +25,14 @@ import {
   X,
   Lock,
   TicketPercent,
+  CalendarClock,
 } from "lucide-react";
 import { formatINR } from "@/lib/utils";
+import {
+  isProductEmiEligible,
+  getEmiPlansForAmount,
+  getLowestMonthlyEmi,
+} from "@/lib/emi";
 import { shareWithFriends } from "@/lib/shareHelper";
 import { MerchantComparisonTable } from "@/components/common/MerchantComparisonTable";
 import { AffiliateDisclosureBanner } from "@/components/common/AffiliateDisclosureBanner";
@@ -56,6 +62,7 @@ export function ProductDetailClient({ product, relatedProducts = [] }: ProductDe
   const [viewMode, setViewMode] = useState<"image" | "video">("image");
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
   const [isOffersModalOpen, setIsOffersModalOpen] = useState(false);
+  const [isEmiModalOpen, setIsEmiModalOpen] = useState(false);
 
   // Amazon-style variant & quantity selection
   const sizes: string[] = Array.isArray(product.sizes) ? product.sizes : [];
@@ -73,6 +80,23 @@ export function ProductDetailClient({ product, relatedProducts = [] }: ProductDe
 
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [preselectedCouponCode, setPreselectedCouponCode] = useState<string>("");
+  const [preselectedPaymentMethod, setPreselectedPaymentMethod] = useState<"COD" | "UPI" | "CARD" | "EMI" | "">("");
+  const [preselectedEmiTenure, setPreselectedEmiTenure] = useState<number>(6);
+
+  // EMI Calculations
+  const emiEligible = isProductEmiEligible(
+    Number(product.indicativePrice) * quantity,
+    product.emiEnabled,
+    product.noCostEmi
+  );
+  const emiRate = product.emiInterestRate !== undefined ? Number(product.emiInterestRate) : 15;
+  const isNoCostEmi = Boolean(product.noCostEmi);
+  const emiPlans = emiEligible
+    ? getEmiPlansForAmount(Number(product.indicativePrice) * quantity, emiRate, isNoCostEmi)
+    : [];
+  const lowestEmi = emiEligible
+    ? getLowestMonthlyEmi(Number(product.indicativePrice) * quantity, emiRate, isNoCostEmi)
+    : null;
 
   const { isInWishlist, toggleWishlist } = useWishlist();
   const { isInCompare, addToCompare } = useCompare();
@@ -91,7 +115,16 @@ export function ProductDetailClient({ product, relatedProducts = [] }: ProductDe
 
   const handleBuyWithCoupon = (code: string) => {
     setPreselectedCouponCode(code);
+    setPreselectedPaymentMethod("");
     setIsOffersModalOpen(false);
+    setIsOrderModalOpen(true);
+  };
+
+  const handleBuyWithEmi = (tenureMonths?: number) => {
+    setPreselectedCouponCode("");
+    setPreselectedPaymentMethod("EMI");
+    setPreselectedEmiTenure(tenureMonths || lowestEmi?.months || 6);
+    setIsEmiModalOpen(false);
     setIsOrderModalOpen(true);
   };
 
@@ -337,6 +370,31 @@ export function ProductDetailClient({ product, relatedProducts = [] }: ProductDe
               </p>
             )}
             <p className="text-[11px] text-gray-500 mt-1">Inclusive of all taxes</p>
+
+            {/* Amazon-Style EMI Eligibility Line */}
+            {emiEligible && lowestEmi && (
+              <div className="mt-2.5 p-2.5 bg-indigo-50/70 border border-indigo-100 rounded-xl flex items-center justify-between gap-2 flex-wrap">
+                <div className="text-xs text-primary leading-snug">
+                  <strong>EMI</strong> starts at{" "}
+                  <strong className="text-indigo-700">{formatINR(lowestEmi.monthlyEmi)}/mo.</strong>{" "}
+                  {isNoCostEmi ? (
+                    <span className="bg-emerald-100 text-emerald-800 font-bold text-[10px] px-1.5 py-0.5 rounded ml-1">
+                      No Cost EMI Available
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-gray-600">Easy monthly installments</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsEmiModalOpen(true)}
+                  className="text-[11px] font-bold text-secondary hover:underline inline-flex items-center gap-0.5 shrink-0"
+                >
+                  <span>EMI options</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Amazon-Style Offers & Token Discounts Block */}
@@ -612,6 +670,7 @@ export function ProductDetailClient({ product, relatedProducts = [] }: ProductDe
                       type="button"
                       onClick={() => {
                         setPreselectedCouponCode("");
+                        setPreselectedPaymentMethod("");
                         setIsOrderModalOpen(true);
                       }}
                       className="w-full inline-flex items-center justify-center gap-2 bg-secondary hover:bg-secondary-dark text-white font-bold py-2.5 px-4 rounded-full shadow-sm transition-all text-xs"
@@ -627,12 +686,25 @@ export function ProductDetailClient({ product, relatedProducts = [] }: ProductDe
                   disabled={isOutOfStock}
                   onClick={() => {
                     setPreselectedCouponCode("");
+                    setPreselectedPaymentMethod("");
                     setIsOrderModalOpen(true);
                   }}
                   className="w-full inline-flex items-center justify-center gap-2 bg-amber-400 hover:bg-amber-500 disabled:bg-gray-200 disabled:text-gray-400 text-primary-950 font-black py-3 px-4 rounded-full shadow-sm transition-all text-xs sm:text-sm"
                 >
                   <ShoppingBag className="w-4 h-4" />
                   <span>{isOutOfStock ? "Out of Stock" : "Buy Now on AVNIVO"}</span>
+                </button>
+              )}
+
+              {/* Buy on Easy EMI Button */}
+              {emiEligible && lowestEmi && !isOutOfStock && (
+                <button
+                  type="button"
+                  onClick={() => handleBuyWithEmi(lowestEmi.months)}
+                  className="w-full py-2.5 px-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-full shadow-sm transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <CalendarClock className="w-3.5 h-3.5" />
+                  <span>Buy on EMI ({formatINR(lowestEmi.monthlyEmi)}/mo)</span>
                 </button>
               )}
 
@@ -667,7 +739,13 @@ export function ProductDetailClient({ product, relatedProducts = [] }: ProductDe
                 <span className="text-gray-400">Payment</span>
                 <span className="font-semibold text-gray-700 flex items-center gap-1">
                   <Lock className="w-3 h-3 text-emerald-600" />
-                  {product.codAvailable ? "COD / UPI / Cards" : "UPI / Online"}
+                  {emiEligible
+                    ? product.codAvailable
+                      ? "COD / UPI / Card / EMI"
+                      : "UPI / Card / EMI"
+                    : product.codAvailable
+                    ? "COD / UPI / Cards"
+                    : "UPI / Online"}
                 </span>
               </div>
             </div>
@@ -880,6 +958,84 @@ export function ProductDetailClient({ product, relatedProducts = [] }: ProductDe
         </div>
       )}
 
+      {/* EMI Calculator & Tenure Plans Modal */}
+      {isEmiModalOpen && emiEligible && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl relative space-y-4 max-h-[85vh] overflow-y-auto">
+            <button
+              type="button"
+              onClick={() => setIsEmiModalOpen(false)}
+              className="absolute top-4 right-4 p-2 rounded-full text-gray-400 hover:text-charcoal hover:bg-surface"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div>
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">
+                {isNoCostEmi ? "No Cost EMI Eligible" : "Easy Monthly Installments"}
+              </span>
+              <h3 className="text-lg font-black text-primary font-display mt-1 flex items-center gap-2">
+                <CalendarClock className="w-5 h-5 text-indigo-600" />
+                <span>EMI Plans for {formatINR(Number(product.indicativePrice) * quantity)}</span>
+              </h3>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Available via Credit Cards, Debit Card EMI, Bajaj Finserv, &amp; UPI/Card EMI Link.
+              </p>
+            </div>
+
+            <div className="border border-gray-200 rounded-2xl overflow-hidden divide-y divide-gray-100">
+              <div className="grid grid-cols-12 bg-surface px-3 py-2 text-[10px] font-bold uppercase text-gray-500">
+                <div className="col-span-3">Plan</div>
+                <div className="col-span-3">Monthly EMI</div>
+                <div className="col-span-3">Total Interest</div>
+                <div className="col-span-3 text-right">Select</div>
+              </div>
+              {emiPlans.map((plan) => (
+                <div
+                  key={plan.months}
+                  className="grid grid-cols-12 px-3 py-3 items-center text-xs hover:bg-indigo-50/40 transition-colors"
+                >
+                  <div className="col-span-3">
+                    <div className="font-bold text-primary">{plan.months} Months</div>
+                    <div className="text-[10px] text-gray-400">
+                      {plan.isNoCost ? "0% Interest" : `${plan.annualRate}% p.a.`}
+                    </div>
+                  </div>
+                  <div className="col-span-3 font-black text-indigo-700">
+                    {formatINR(plan.monthlyEmi)}/mo
+                  </div>
+                  <div className="col-span-3">
+                    <div className="font-semibold text-gray-700">
+                      {plan.totalInterest === 0 ? (
+                        <span className="text-emerald-700 font-bold">₹0 (No Cost)</span>
+                      ) : (
+                        formatINR(plan.totalInterest)
+                      )}
+                    </div>
+                    <div className="text-[10px] text-gray-400">
+                      Total {formatINR(plan.totalPayable)}
+                    </div>
+                  </div>
+                  <div className="col-span-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleBuyWithEmi(plan.months)}
+                      className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-sm transition-colors"
+                    >
+                      Choose
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="bg-blue-50 border border-blue-100 rounded-xl p-3 text-[11px] text-blue-900 leading-relaxed">
+              <strong>How AVNIVO EMI Works:</strong> Select your preferred EMI tenure and place your order. Our team sends a secure Bank/Card/NBFC EMI Payment Link on your WhatsApp or Email so you can pay monthly without paying the full amount upfront.
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Direct Order Modal */}
       <DirectOrderModal
         isOpen={isOrderModalOpen}
@@ -890,6 +1046,8 @@ export function ProductDetailClient({ product, relatedProducts = [] }: ProductDe
         initialColor={selectedColor}
         activeCoupons={activeCoupons}
         preselectedCouponCode={preselectedCouponCode}
+        preselectedPaymentMethod={preselectedPaymentMethod}
+        preselectedEmiTenure={preselectedEmiTenure}
       />
     </div>
   );

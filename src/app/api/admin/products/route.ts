@@ -25,7 +25,7 @@ export async function GET() {
   }
 
   try {
-    const endpoint = `${SUPABASE_URL}/rest/v1/Product?select=id,name,slug,description,shortDescription,indicativePrice,originalPrice,discountPercent,rating,reviewCount,isVerifiedRating,images,videoUrl,keyFeatures,specifications,stockQuantity,sizes,colors,warrantyInfo,returnPolicy,deliveryInfo,soldBy,customBrandName,codAvailable,isFeatured,isTrending,isBestDeal,isTopPick,availability,priceLastUpdated,createdAt,updatedAt,categoryId,brandId,category:Category(id,name,nameHindi,slug),brand:Brand(id,name,slug),merchantOffers:MerchantOffer(id,merchantId,indicativePrice,originalPrice,discountPercent,availability,deliveryInfo,lastVerifiedAt,affiliateUrl,merchant:Merchant(id,name,slug,logoUrl))&order=createdAt.desc`;
+    const endpoint = `${SUPABASE_URL}/rest/v1/Product?select=id,name,slug,description,shortDescription,indicativePrice,originalPrice,discountPercent,rating,reviewCount,isVerifiedRating,images,videoUrl,keyFeatures,specifications,stockQuantity,sizes,colors,warrantyInfo,returnPolicy,deliveryInfo,soldBy,customBrandName,codAvailable,emiEnabled,noCostEmi,emiInterestRate,isFeatured,isTrending,isBestDeal,isTopPick,availability,priceLastUpdated,createdAt,updatedAt,categoryId,brandId,category:Category(id,name,nameHindi,slug),brand:Brand(id,name,slug),merchantOffers:MerchantOffer(id,merchantId,indicativePrice,originalPrice,discountPercent,availability,deliveryInfo,lastVerifiedAt,affiliateUrl,merchant:Merchant(id,name,slug,logoUrl))&order=createdAt.desc`;
 
     const res = await fetch(endpoint, {
       headers: getHeaders(),
@@ -75,6 +75,9 @@ export async function POST(req: NextRequest) {
       deliveryInfo,
       soldBy,
       codAvailable,
+      emiEnabled,
+      noCostEmi,
+      emiInterestRate,
       availability,
       isFeatured,
       isTrending,
@@ -129,6 +132,9 @@ export async function POST(req: NextRequest) {
       deliveryInfo: deliveryInfo ? String(deliveryInfo).trim() : null,
       soldBy: soldBy ? String(soldBy).trim() : null,
       codAvailable: codAvailable !== undefined ? Boolean(codAvailable) : true,
+      emiEnabled: emiEnabled !== undefined ? Boolean(emiEnabled) : true,
+      noCostEmi: Boolean(noCostEmi),
+      emiInterestRate: emiInterestRate !== undefined && emiInterestRate !== "" ? Math.max(0, parseFloat(emiInterestRate)) : 15.0,
       availability: availability || (parsedStock === 0 ? "OUT_OF_STOCK" : "IN_STOCK"),
       isFeatured: Boolean(isFeatured),
       isTrending: Boolean(isTrending),

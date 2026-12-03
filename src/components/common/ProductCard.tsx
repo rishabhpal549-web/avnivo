@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { Heart, Scale, ExternalLink, Star, ArrowRight, ShoppingBag, Share2 } from "lucide-react";
 import { formatINR } from "@/lib/utils";
+import { getLowestMonthlyEmi, isProductEmiEligible } from "@/lib/emi";
 import { shareWithFriends } from "@/lib/shareHelper";
 import { useWishlist } from "./WishlistContext";
 import { useCompare } from "./CompareContext";
@@ -252,7 +253,13 @@ export function ProductCard({ product, layout = "grid" }: ProductCardProps) {
                 </span>
               )}
             </div>
-            <span className="text-[8px] text-gray-400 block -mt-0.5">Indicative price</span>
+            {isProductEmiEligible(product.indicativePrice) ? (
+              <span className="text-[9px] text-indigo-700 font-bold block -mt-0.5">
+                EMI {formatINR(getLowestMonthlyEmi(product.indicativePrice).monthlyEmi)}/mo
+              </span>
+            ) : (
+              <span className="text-[8px] text-gray-400 block -mt-0.5">Indicative price</span>
+            )}
           </div>
 
           <Link

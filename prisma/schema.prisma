@@ -100,6 +100,9 @@ model Product {
   soldBy           String?
   customBrandName  String?
   codAvailable     Boolean         @default(true)
+  emiEnabled       Boolean         @default(true)
+  noCostEmi        Boolean         @default(false)
+  emiInterestRate  Float           @default(15.0)
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
 
@@ -267,6 +270,12 @@ model Order {
   couponCode        String?
   discountAmount    Float       @default(0)
   subtotalAmount    Float?
+  isEmi             Boolean     @default(false)
+  emiTenureMonths   Int?
+  emiMonthlyAmount  Float?
+  emiInterestRate   Float?
+  emiTotalPayable   Float?
+  emiPlanLabel      String?
   notes             String?
   status            String      @default("PENDING") // PENDING, PAID, PROCESSING, SHIPPED, DELIVERED, CANCELLED
   totalAmount       Float

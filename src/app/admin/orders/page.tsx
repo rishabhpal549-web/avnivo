@@ -404,9 +404,22 @@ export default function AdminOrdersPage() {
                           ? "Cash on Delivery"
                           : order.paymentMethod === "CARD"
                           ? "Card / Bank Offer"
+                          : order.paymentMethod === "EMI"
+                          ? "Easy Monthly EMI"
                           : "UPI / Online"}
                       </span>
                     </div>
+
+                    {order.isEmi && (
+                      <div className="text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-1.5 rounded-lg space-y-0.5">
+                        <div>
+                          🗓️ {formatINR(order.emiMonthlyAmount || 0)}/mo × {order.emiTenureMonths} mos
+                        </div>
+                        <div className="text-[10px] font-normal text-indigo-600">
+                          {order.emiPlanLabel || `${order.emiInterestRate ?? 15}% p.a.`} • Total {formatINR(order.emiTotalPayable || order.totalAmount)}
+                        </div>
+                      </div>
+                    )}
 
                     {order.couponCode && (
                       <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">

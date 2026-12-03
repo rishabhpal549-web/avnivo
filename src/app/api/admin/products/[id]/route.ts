@@ -27,7 +27,7 @@ export async function GET(
   }
 
   try {
-    const endpoint = `${SUPABASE_URL}/rest/v1/Product?id=eq.${encodeURIComponent(params.id)}&select=id,name,slug,description,shortDescription,indicativePrice,originalPrice,discountPercent,rating,reviewCount,isVerifiedRating,images,videoUrl,keyFeatures,specifications,stockQuantity,sizes,colors,warrantyInfo,returnPolicy,deliveryInfo,soldBy,customBrandName,codAvailable,isFeatured,isTrending,isBestDeal,isTopPick,availability,priceLastUpdated,createdAt,updatedAt,categoryId,brandId,category:Category(id,name,nameHindi,slug),brand:Brand(id,name,slug),merchantOffers:MerchantOffer(id,merchantId,indicativePrice,originalPrice,discountPercent,availability,deliveryInfo,lastVerifiedAt,affiliateUrl,merchant:Merchant(id,name,slug,logoUrl))`;
+    const endpoint = `${SUPABASE_URL}/rest/v1/Product?id=eq.${encodeURIComponent(params.id)}&select=id,name,slug,description,shortDescription,indicativePrice,originalPrice,discountPercent,rating,reviewCount,isVerifiedRating,images,videoUrl,keyFeatures,specifications,stockQuantity,sizes,colors,warrantyInfo,returnPolicy,deliveryInfo,soldBy,customBrandName,codAvailable,emiEnabled,noCostEmi,emiInterestRate,isFeatured,isTrending,isBestDeal,isTopPick,availability,priceLastUpdated,createdAt,updatedAt,categoryId,brandId,category:Category(id,name,nameHindi,slug),brand:Brand(id,name,slug),merchantOffers:MerchantOffer(id,merchantId,indicativePrice,originalPrice,discountPercent,availability,deliveryInfo,lastVerifiedAt,affiliateUrl,merchant:Merchant(id,name,slug,logoUrl))`;
 
     const res = await fetch(endpoint, {
       headers: getHeaders(),
@@ -81,6 +81,9 @@ export async function PUT(
       deliveryInfo,
       soldBy,
       codAvailable,
+      emiEnabled,
+      noCostEmi,
+      emiInterestRate,
       availability,
       isFeatured,
       isTrending,
@@ -135,6 +138,11 @@ export async function PUT(
     if (deliveryInfo !== undefined) updateData.deliveryInfo = deliveryInfo ? String(deliveryInfo).trim() : null;
     if (soldBy !== undefined) updateData.soldBy = soldBy ? String(soldBy).trim() : null;
     if (codAvailable !== undefined) updateData.codAvailable = Boolean(codAvailable);
+    if (emiEnabled !== undefined) updateData.emiEnabled = Boolean(emiEnabled);
+    if (noCostEmi !== undefined) updateData.noCostEmi = Boolean(noCostEmi);
+    if (emiInterestRate !== undefined && emiInterestRate !== "") {
+      updateData.emiInterestRate = Math.max(0, parseFloat(emiInterestRate) || 0);
+    }
     if (availability !== undefined) updateData.availability = availability;
     if (isFeatured !== undefined) updateData.isFeatured = Boolean(isFeatured);
     if (isTrending !== undefined) updateData.isTrending = Boolean(isTrending);

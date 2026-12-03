@@ -17,8 +17,14 @@ import {
   TicketPercent,
   Smartphone,
   Check,
+  CalendarClock,
 } from "lucide-react";
 import { formatINR } from "@/lib/utils";
+import {
+  isProductEmiEligible,
+  getEmiPlansForAmount,
+  calculateEmiPlan,
+} from "@/lib/emi";
 
 interface DirectOrderModalProps {
   isOpen: boolean;
@@ -33,12 +39,17 @@ interface DirectOrderModalProps {
     sizes?: string[];
     colors?: string[];
     codAvailable?: boolean;
+    emiEnabled?: boolean;
+    noCostEmi?: boolean;
+    emiInterestRate?: number;
   };
   initialQuantity?: number;
   initialSize?: string;
   initialColor?: string;
   activeCoupons?: any[];
   preselectedCouponCode?: string;
+  preselectedPaymentMethod?: "COD" | "UPI" | "CARD" | "EMI" | "";
+  preselectedEmiTenure?: number;
 }
 
 export function DirectOrderModal({
@@ -50,6 +61,8 @@ export function DirectOrderModal({
   initialColor = "",
   activeCoupons = [],
   preselectedCouponCode = "",
+  preselectedPaymentMethod = "",
+  preselectedEmiTenure = 6,
 }: DirectOrderModalProps) {
   const sizes = Array.isArray(product.sizes) ? product.sizes : [];
   const colors = Array.isArray(product.colors) ? product.colors : [];
@@ -70,9 +83,10 @@ export function DirectOrderModal({
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
   const [pincode, setPincode] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<"COD" | "UPI" | "CARD">(
+  const [paymentMethod, setPaymentMethod] = useState<"COD" | "UPI" | "CARD" | "EMI">(
     codAllowed ? "COD" : "UPI"
   );
+  const [emiTenureMonths, setEmiTenureMonths] = useState<number>(preselectedEmiTenure || 6);
   const [notes, setNotes] = useState("");
 
   // Coupon / Token state
@@ -95,10 +109,23 @@ export function DirectOrderModal({
   const totalAmount = Math.max(0, subtotalAmount - discountAmount);
   const thumbImage = product.images?.[0] || "";
 
+  // EMI Calculations on final payable amount
+  const emiEligible = isProductEmiEligible(
+    totalAmount,
+    product.emiEnabled,
+    product.noCostEmi
+  );
+  const emiRate = product.emiInterestRate !== undefined ? Number(product.emiInterestRate) : 15;
+  const isNoCostEmi = Boolean(product.noCostEmi);
+  const emiPlans = emiEligible ? getEmiPlansForAmount(totalAmount, emiRate, isNoCostEmi) : [];
+  const selectedEmiPlan = emiEligible
+    ? calculateEmiPlan(totalAmount, emiTenureMonths, emiRate, isNoCostEmi)
+    : null;
+
   const validateCouponCode = async (
     codeToTest: string,
     subAmt: number,
-    pm: "COD" | "UPI" | "CARD"
+    pm: "COD" | "UPI" | "CARD" | "EMI"
   ) => {
     const clean = codeToTest.trim().toUpperCase();
     if (!clean) return;
@@ -142,15 +169,24 @@ export function DirectOrderModal({
       setSelectedColor(initialColor || colors[0] || "");
       setError("");
       setOrderSuccess(null);
+      if (preselectedPaymentMethod === "EMI" && isProductEmiEligible(unitPrice * initialQuantity, product.emiEnabled, product.noCostEmi)) {
+        setPaymentMethod("EMI");
+        setEmiTenureMonths(preselectedEmiTenure || 6);
+      } else if (!preselectedCouponCode) {
+        setPaymentMethod(codAllowed ? "COD" : "UPI");
+      }
+
       if (preselectedCouponCode) {
         const matched = activeCoupons.find(
           (c: any) => c.code?.toUpperCase() === preselectedCouponCode.toUpperCase()
         );
-        const targetPm: "COD" | "UPI" | "CARD" =
+        const targetPm: "COD" | "UPI" | "CARD" | "EMI" =
           matched?.paymentMethodFilter === "UPI"
             ? "UPI"
             : matched?.paymentMethodFilter === "CARD"
             ? "CARD"
+            : preselectedPaymentMethod === "EMI"
+            ? "EMI"
             : codAllowed
             ? "COD"
             : "UPI";
@@ -216,6 +252,7 @@ export function DirectOrderModal({
           state: state.trim(),
           pincode: pincode.trim(),
           paymentMethod,
+          emiTenureMonths: paymentMethod === "EMI" ? emiTenureMonths : null,
           notes: notes.trim() || null,
         }),
       });
@@ -236,6 +273,7 @@ export function DirectOrderModal({
   const getPaymentLabel = (pm: string) => {
     if (pm === "UPI") return "UPI (GPay / PhonePe / Paytm)";
     if (pm === "CARD") return "Credit / Debit Card (Payment Link)";
+    if (pm === "EMI") return "Easy Monthly EMI";
     return "Cash on Delivery";
   };
 
@@ -245,17 +283,20 @@ export function DirectOrderModal({
     const couponText = order.couponCode
       ? `\n🎟️ *Coupon Applied:* ${order.couponCode} (-${formatINR(order.discountAmount || 0)})`
       : "";
+    const emiText = order.isEmi
+      ? `\n🗓️ *EMI Plan:* ${order.emiPlanLabel || `${order.emiTenureMonths} Months EMI`} (${formatINR(order.emiMonthlyAmount || 0)}/month)`
+      : "";
     const text = encodeURIComponent(
       `Hello AVNIVO Store! 🛍️\nI just placed an order on avnivo.in!\n\n` +
         `📦 *Order ID:* ${order.orderNumber}\n` +
         `🏷️ *Product:* ${order.productName}${sizeText}${colorText}\n` +
-        `🔢 *Quantity:* ${order.quantity}${couponText}\n` +
+        `🔢 *Quantity:* ${order.quantity}${couponText}${emiText}\n` +
         `💰 *Final Amount:* ${formatINR(order.totalAmount)}\n` +
         `💳 *Payment:* ${getPaymentLabel(order.paymentMethod)}\n` +
         `👤 *Name:* ${order.customerName}\n` +
         `📞 *Phone:* ${order.customerPhone}\n` +
         `📍 *Delivery Address:* ${order.customerAddress}, ${order.city || ""} - ${order.pincode}\n\n` +
-        `Please confirm my order and share dispatch details!`
+        `Please confirm my order and share ${order.isEmi ? "EMI payment link & " : ""}dispatch details!`
     );
     return `https://wa.me/919519572366?text=${text}`;
   };
@@ -341,6 +382,14 @@ export function DirectOrderModal({
                   {getPaymentLabel(orderSuccess.paymentMethod)}
                 </span>
               </div>
+              {orderSuccess.isEmi && (
+                <div className="flex justify-between items-center border-b pb-2 text-indigo-700 bg-indigo-50/70 px-2 py-1.5 rounded-lg">
+                  <span className="font-semibold">Selected EMI Plan:</span>
+                  <span className="font-black">
+                    {formatINR(orderSuccess.emiMonthlyAmount || 0)}/mo × {orderSuccess.emiTenureMonths} mos
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between items-start pt-1">
                 <span className="text-gray-500 shrink-0">Deliver To:</span>
                 <span className="font-medium text-right text-gray-700 ml-4">
@@ -579,7 +628,7 @@ export function DirectOrderModal({
                 2. Choose Payment Mode
               </span>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className={`grid grid-cols-2 ${emiEligible ? "sm:grid-cols-2" : "sm:grid-cols-3"} gap-2`}>
                 {codAllowed && (
                   <label
                     onClick={() => setPaymentMethod("COD")}
@@ -626,7 +675,96 @@ export function DirectOrderModal({
                     <div className="text-[9px] text-gray-500">Pay Link / Card</div>
                   </div>
                 </label>
+
+                {emiEligible && (
+                  <label
+                    onClick={() => setPaymentMethod("EMI")}
+                    className={`p-2.5 rounded-xl border cursor-pointer flex items-center gap-2 transition-all ${
+                      paymentMethod === "EMI"
+                        ? "border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-500/20"
+                        : "border-gray-200 hover:border-gray-300"
+                    }`}
+                  >
+                    <CalendarClock className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <div>
+                      <div className="text-[11px] font-bold text-indigo-900">
+                        Easy EMI {isNoCostEmi ? "(0%)" : ""}
+                      </div>
+                      <div className="text-[9px] text-indigo-600 font-semibold">
+                        From {formatINR(emiPlans[emiPlans.length - 1]?.monthlyEmi || 0)}/mo
+                      </div>
+                    </div>
+                  </label>
+                )}
               </div>
+
+              {/* Interactive EMI Plan & Tenure Selector */}
+              {paymentMethod === "EMI" && emiEligible && (
+                <div className="mt-2.5 p-3.5 rounded-2xl bg-indigo-50/60 border border-indigo-200 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-indigo-950 flex items-center gap-1.5">
+                      <CalendarClock className="w-4 h-4 text-indigo-600" />
+                      <span>Select Monthly EMI Tenure</span>
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-indigo-700 border border-indigo-200">
+                      {isNoCostEmi ? "No Cost EMI (0%)" : `${emiRate}% p.a.`}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {emiPlans.map((plan) => (
+                      <button
+                        key={plan.months}
+                        type="button"
+                        onClick={() => setEmiTenureMonths(plan.months)}
+                        className={`p-2 rounded-xl border text-left transition-all ${
+                          emiTenureMonths === plan.months
+                            ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                            : "bg-white text-primary border-gray-200 hover:border-indigo-300"
+                        }`}
+                      >
+                        <div className="text-[11px] font-black">
+                          {formatINR(plan.monthlyEmi)}/mo
+                        </div>
+                        <div
+                          className={`text-[10px] ${
+                            emiTenureMonths === plan.months ? "text-indigo-100" : "text-gray-500"
+                          }`}
+                        >
+                          for {plan.months} months
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  {selectedEmiPlan && (
+                    <div className="bg-white rounded-xl p-2.5 border border-indigo-100 text-[11px] space-y-1">
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">Monthly Installment:</span>
+                        <strong className="text-indigo-700">
+                          {formatINR(selectedEmiPlan.monthlyEmi)} × {selectedEmiPlan.months} mos
+                        </strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">Total Interest:</span>
+                        <strong className={selectedEmiPlan.totalInterest === 0 ? "text-emerald-700" : "text-gray-700"}>
+                          {selectedEmiPlan.totalInterest === 0
+                            ? "₹0 (No Cost EMI)"
+                            : formatINR(selectedEmiPlan.totalInterest)}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between pt-1 border-t border-gray-100">
+                        <span className="text-gray-600 font-semibold">Total EMI Payable:</span>
+                        <strong className="text-primary">{formatINR(selectedEmiPlan.totalPayable)}</strong>
+                      </div>
+                    </div>
+                  )}
+
+                  <p className="text-[10px] text-indigo-900/80 leading-relaxed">
+                    A secure Bank / Credit Card / Bajaj Finserv EMI Payment Link will be shared on your WhatsApp/Email to activate monthly installments before dispatch.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* 3. Coupon / Token / Bank Offer Box */}
@@ -690,7 +828,7 @@ export function DirectOrderModal({
                       key={c.id}
                       type="button"
                       onClick={() => {
-                        const targetPm: "COD" | "UPI" | "CARD" =
+                        const targetPm: "COD" | "UPI" | "CARD" | "EMI" =
                           c.paymentMethodFilter === "UPI"
                             ? "UPI"
                             : c.paymentMethodFilter === "CARD"
@@ -747,7 +885,11 @@ export function DirectOrderModal({
                 ) : (
                   <>
                     <ShoppingBag className="w-4 h-4" />
-                    <span>Place Order ({formatINR(totalAmount)})</span>
+                    <span>
+                      {paymentMethod === "EMI" && selectedEmiPlan
+                        ? `Place EMI Order (${formatINR(selectedEmiPlan.monthlyEmi)}/mo)`
+                        : `Place Order (${formatINR(totalAmount)})`}
+                    </span>
                   </>
                 )}
               </button>

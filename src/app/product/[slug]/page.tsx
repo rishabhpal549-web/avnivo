@@ -119,7 +119,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
         "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlicnpmaXdza2ZobGtmZGpieWZ2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUyNjY1NjcsImV4cCI6MjExMDg0MjU2N30.XQALfrWAZbazKNZJpbxXAYr9DBr7IUURKE45jjsfF3o";
 
       const res = await fetch(
-        `${supabaseUrl}/rest/v1/Product?slug=eq.${encodeURIComponent(params.slug)}&select=id,name,slug,description,shortDescription,indicativePrice,originalPrice,discountPercent,rating,reviewCount,isVerifiedRating,images,videoUrl,keyFeatures,specifications,stockQuantity,sizes,colors,warrantyInfo,returnPolicy,deliveryInfo,soldBy,customBrandName,codAvailable,availability,priceLastUpdated,brand:Brand(name),category:Category(name,slug),merchantOffers:MerchantOffer(id,merchantId,affiliateUrl,indicativePrice,originalPrice,discountPercent,availability,deliveryInfo,lastVerifiedAt,merchant:Merchant(id,name,slug,logoUrl))`,
+        `${supabaseUrl}/rest/v1/Product?slug=eq.${encodeURIComponent(params.slug)}&select=id,name,slug,description,shortDescription,indicativePrice,originalPrice,discountPercent,rating,reviewCount,isVerifiedRating,images,videoUrl,keyFeatures,specifications,stockQuantity,sizes,colors,warrantyInfo,returnPolicy,deliveryInfo,soldBy,customBrandName,codAvailable,emiEnabled,noCostEmi,emiInterestRate,availability,priceLastUpdated,brand:Brand(name),category:Category(name,slug),merchantOffers:MerchantOffer(id,merchantId,affiliateUrl,indicativePrice,originalPrice,discountPercent,availability,deliveryInfo,lastVerifiedAt,merchant:Merchant(id,name,slug,logoUrl))`,
         {
           headers: {
             apikey: supabaseKey,
@@ -233,6 +233,9 @@ export default async function ProductPage({ params }: ProductPageProps) {
     deliveryInfo: product.deliveryInfo || null,
     soldBy: product.soldBy || null,
     codAvailable: product.codAvailable !== undefined ? Boolean(product.codAvailable) : true,
+    emiEnabled: product.emiEnabled !== undefined ? Boolean(product.emiEnabled) : true,
+    noCostEmi: Boolean(product.noCostEmi),
+    emiInterestRate: product.emiInterestRate !== undefined && product.emiInterestRate !== null ? Number(product.emiInterestRate) : 15.0,
     activeCoupons,
     availability: product.availability || "IN_STOCK",
     priceLastUpdated: product.priceLastUpdated || new Date().toISOString(),

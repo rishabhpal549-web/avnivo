@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { formatINR } from "@/lib/utils";
+import { getLowestMonthlyEmi, isProductEmiEligible } from "@/lib/emi";
 import {
   Package,
   Plus,
@@ -91,6 +92,9 @@ export default function AdminProductsPage() {
   const [deliveryInfo, setDeliveryInfo] = useState("Free Delivery (3-5 Days)");
   const [soldBy, setSoldBy] = useState("AVNIVO Direct");
   const [codAvailable, setCodAvailable] = useState(true);
+  const [emiEnabled, setEmiEnabled] = useState(true);
+  const [noCostEmi, setNoCostEmi] = useState(false);
+  const [emiInterestRate, setEmiInterestRate] = useState("15");
   const [keyFeaturesText, setKeyFeaturesText] = useState("");
   const [specRows, setSpecRows] = useState<{ key: string; value: string }[]>([
     { key: "", value: "" },
@@ -185,6 +189,9 @@ export default function AdminProductsPage() {
     setDeliveryInfo("Free Delivery (3-5 Days)");
     setSoldBy("AVNIVO Direct");
     setCodAvailable(true);
+    setEmiEnabled(true);
+    setNoCostEmi(false);
+    setEmiInterestRate("15");
     setKeyFeaturesText("");
     setSpecRows([{ key: "", value: "" }]);
     setFormError("");
@@ -260,6 +267,9 @@ export default function AdminProductsPage() {
     setDeliveryInfo(p.deliveryInfo || "Free Delivery (3-5 Days)");
     setSoldBy(p.soldBy || "AVNIVO Direct");
     setCodAvailable(p.codAvailable !== undefined ? Boolean(p.codAvailable) : true);
+    setEmiEnabled(p.emiEnabled !== undefined ? Boolean(p.emiEnabled) : true);
+    setNoCostEmi(Boolean(p.noCostEmi));
+    setEmiInterestRate(p.emiInterestRate !== undefined && p.emiInterestRate !== null ? String(p.emiInterestRate) : "15");
 
     let parsedFeats: string[] = [];
     try {
@@ -580,6 +590,9 @@ export default function AdminProductsPage() {
       deliveryInfo: deliveryInfo.trim() || null,
       soldBy: soldBy.trim() || null,
       codAvailable,
+      emiEnabled,
+      noCostEmi,
+      emiInterestRate: parseFloat(emiInterestRate) >= 0 ? parseFloat(emiInterestRate) : 15,
       keyFeatures: parsedKeyFeatures,
       specifications: parsedSpecs,
       availability,
@@ -1445,6 +1458,64 @@ export default function AdminProductsPage() {
                   />
                   <span>Pay on Delivery (Cash on Delivery) Available</span>
                 </label>
+              </div>
+
+              {/* EMI (Easy Monthly Installments) Configuration */}
+              <div className="bg-indigo-50/60 p-4 rounded-2xl border border-indigo-100 space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="text-[11px] font-extrabold text-primary uppercase tracking-wider">
+                    EMI Options (Monthly Installments for Expensive Items)
+                  </span>
+                  {indicativePrice && isProductEmiEligible(Number(indicativePrice), emiEnabled, noCostEmi) && (
+                    <span className="text-[10px] font-bold bg-indigo-600 text-white px-2.5 py-0.5 rounded-full">
+                      EMI starts at {formatINR(getLowestMonthlyEmi(Number(indicativePrice), Number(emiInterestRate) || 15, noCostEmi).monthlyEmi)}/mo
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-primary cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={emiEnabled}
+                      onChange={(e) => setEmiEnabled(e.target.checked)}
+                      className="rounded text-secondary"
+                    />
+                    <span>Enable EMI Option</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 text-xs font-semibold text-emerald-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={noCostEmi}
+                      onChange={(e) => setNoCostEmi(e.target.checked)}
+                      disabled={!emiEnabled}
+                      className="rounded text-emerald-600"
+                    />
+                    <span>No Cost EMI (0% Interest)</span>
+                  </label>
+
+                  {!noCostEmi && (
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">
+                        Annual Interest Rate (% p.a.)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        max="36"
+                        disabled={!emiEnabled}
+                        value={emiInterestRate}
+                        onChange={(e) => setEmiInterestRate(e.target.value)}
+                        className="w-full px-3 py-1.5 bg-white rounded-xl border border-gray-200 text-xs outline-none focus:border-secondary"
+                      />
+                    </div>
+                  )}
+                </div>
+                <p className="text-[10px] text-gray-500">
+                  Products priced ₹1,500+ (or any product with No Cost EMI checked) automatically display monthly EMI plans (3, 6, 9, 12, 18, 24 months) and allow EMI selection in Checkout.
+                </p>
               </div>
 
               {/* Merchant Offers Section */}
