@@ -4,6 +4,7 @@ import React, { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { formatINR } from "@/lib/utils";
 import { getLowestMonthlyEmi, isProductEmiEligible } from "@/lib/emi";
+import { parseVideoUrls, serializeVideoUrls } from "@/lib/media";
 import {
   Package,
   Plus,
@@ -73,7 +74,9 @@ export default function AdminProductsPage() {
   const [originalPrice, setOriginalPrice] = useState("");
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [singleUrlInput, setSingleUrlInput] = useState("");
-  const [videoUrl, setVideoUrl] = useState("");
+  const [videoUrls, setVideoUrls] = useState<string[]>([]);
+  const [singleVideoUrlInput, setSingleVideoUrlInput] = useState("");
+  const [videoUploadProgress, setVideoUploadProgress] = useState<number>(0);
   const [description, setDescription] = useState("");
   const [shortDescription, setShortDescription] = useState("");
   const [availability, setAvailability] = useState("IN_STOCK"); // IN_STOCK or UNPUBLISHED
@@ -172,7 +175,9 @@ export default function AdminProductsPage() {
     setOriginalPrice("");
     setImageUrls([]);
     setSingleUrlInput("");
-    setVideoUrl("");
+    setVideoUrls([]);
+    setSingleVideoUrlInput("");
+    setVideoUploadProgress(0);
     setDescription("");
     setShortDescription("");
     setAvailability("IN_STOCK");
@@ -237,7 +242,9 @@ export default function AdminProductsPage() {
     }
     setImageUrls(imgs.slice(0, 6));
     setSingleUrlInput("");
-    setVideoUrl(p.videoUrl || "");
+    setVideoUrls(parseVideoUrls(p.videoUrl));
+    setSingleVideoUrlInput("");
+    setVideoUploadProgress(0);
     setDescription(p.description || "");
     setShortDescription(p.shortDescription || "");
     setAvailability(p.availability || "IN_STOCK");
@@ -400,41 +407,117 @@ export default function AdminProductsPage() {
   };
 
   const handleVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
 
     setVideoUploadError("");
 
-    if (file.size > 50 * 1024 * 1024) {
-      setVideoUploadError(`Video size (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds 50 MB limit.`);
+    if (videoUrls.length >= 2) {
+      setVideoUploadError("Maximum 2 videos allowed per product. Remove a video to add a new one.");
       return;
     }
 
+    const availableSlots = 2 - videoUrls.length;
+    const filesToUpload = files.slice(0, availableSlots);
+
     setUploadingVideo(true);
+    setVideoUploadProgress(0);
+
     try {
-      const formData = new FormData();
-      formData.append("file", file);
+      const uploaded: string[] = [];
 
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
-      });
+      for (let i = 0; i < filesToUpload.length; i++) {
+        const file = filesToUpload[i];
+        if (file.size > 50 * 1024 * 1024) {
+          setVideoUploadError(`Video "${file.name}" (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds 50 MB limit.`);
+          continue;
+        }
 
-      const data = await res.json();
-      if (res.ok && data.url) {
-        setVideoUrl(data.url);
-        setVideoUploadError("");
-      } else {
-        setVideoUploadError(data.error || "Failed to upload video.");
+        // Step 1: Ask server for authenticated direct-to-Supabase Storage upload config (bypasses Vercel 4.5MB API limit)
+        const initRes = await fetch(
+          `/api/upload?filename=${encodeURIComponent(file.name)}&type=${encodeURIComponent(file.type || "video/mp4")}`
+        );
+        const initData = await initRes.json();
+
+        if (!initRes.ok || !initData.uploadUrl) {
+          setVideoUploadError(initData.error || "Could not initialize cloud video upload.");
+          continue;
+        }
+
+        // Step 2: Upload video directly from browser to Supabase Storage with real-time progress
+        const uploadedUrl = await new Promise<string>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("POST", initData.uploadUrl, true);
+          xhr.setRequestHeader("apikey", initData.supabaseKey);
+          xhr.setRequestHeader("Authorization", `Bearer ${initData.supabaseKey}`);
+          xhr.setRequestHeader("Content-Type", initData.contentType || file.type || "video/mp4");
+          xhr.setRequestHeader("x-upsert", "true");
+
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable) {
+              const pct = Math.round(((i + ev.loaded / ev.total) / filesToUpload.length) * 100);
+              setVideoUploadProgress(pct);
+            }
+          };
+
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve(initData.publicUrl);
+            } else {
+              let msg = xhr.statusText || "Upload failed";
+              try {
+                const parsed = JSON.parse(xhr.responseText);
+                msg = parsed.message || parsed.error || msg;
+              } catch {}
+              reject(new Error(`Storage error (${xhr.status}): ${msg}`));
+            }
+          };
+
+          xhr.onerror = () => reject(new Error("Network error while uploading video."));
+          xhr.send(file);
+        });
+
+        uploaded.push(uploadedUrl);
       }
-    } catch {
-      setVideoUploadError("Network error while uploading video. Please try again.");
+
+      if (uploaded.length > 0) {
+        setVideoUrls((prev) => [...prev, ...uploaded].slice(0, 2));
+        setVideoUploadError("");
+      }
+    } catch (err: any) {
+      setVideoUploadError(err?.message || "Failed to upload video. Please try again.");
     } finally {
       setUploadingVideo(false);
+      setVideoUploadProgress(0);
       if (videoInputRef.current) {
         videoInputRef.current.value = "";
       }
     }
+  };
+
+  const handleAddVideoUrl = () => {
+    const url = singleVideoUrlInput.trim();
+    if (!url) return;
+    if (videoUrls.length >= 2) {
+      setVideoUploadError("Maximum 2 videos allowed per product.");
+      return;
+    }
+    setVideoUrls((prev) => [...prev, url].slice(0, 2));
+    setSingleVideoUrlInput("");
+    setVideoUploadError("");
+  };
+
+  const handleRemoveVideo = (idx: number) => {
+    setVideoUrls((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleSetPrimaryVideo = (idx: number) => {
+    if (idx === 0) return;
+    setVideoUrls((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      return [item, ...copy];
+    });
   };
 
   const handleTogglePublish = async (p: any) => {
@@ -572,6 +655,13 @@ export default function AdminProductsPage() {
       }
     });
 
+    const finalVideoList =
+      videoUrls.length > 0
+        ? videoUrls
+        : singleVideoUrlInput.trim()
+        ? [singleVideoUrlInput.trim()]
+        : [];
+
     const payload = {
       name,
       categoryId,
@@ -579,7 +669,7 @@ export default function AdminProductsPage() {
       indicativePrice: parseFloat(indicativePrice),
       originalPrice: originalPrice ? parseFloat(originalPrice) : parseFloat(indicativePrice),
       images: finalImages,
-      videoUrl: videoUrl.trim() || null,
+      videoUrl: serializeVideoUrls(finalVideoList),
       description: description || name,
       shortDescription,
       stockQuantity: parseInt(stockQuantity, 10) >= 0 ? parseInt(stockQuantity, 10) : 10,
@@ -1211,54 +1301,77 @@ export default function AdminProductsPage() {
                 )}
               </div>
 
-              {/* Product Video Upload & URL */}
+              {/* Product Video Upload & URL (Up to 2 Videos) */}
               <div className="bg-surface p-4 rounded-2xl border border-gray-200/80 space-y-3">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div>
                     <label className="block text-[11px] font-bold text-gray-700 uppercase flex items-center gap-1.5">
                       <Film className="w-3.5 h-3.5 text-secondary" />
-                      Product Video (Upload Video or Paste YouTube / Reel Link)
+                      Product Videos (Upload up to 2 Videos or Paste YouTube / MP4 Links)
                     </label>
                     <p className="text-[10px] text-gray-400">
-                      Add a 15-60 second video showing how the product works or unboxing.
+                      Add up to 2 videos (up to 50 MB each): Demo, Unboxing, or Review. ({videoUrls.length}/2 added)
                     </p>
                   </div>
-                  {videoUrl && (
-                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-200 flex items-center gap-1">
-                      <Check className="w-3 h-3" /> Video Attached
-                    </span>
-                  )}
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-blue-50 text-secondary border border-blue-200">
+                    {videoUrls.length} of 2 Added
+                  </span>
                 </div>
 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                  <input
-                    type="url"
-                    value={videoUrl}
-                    onChange={(e) => {
-                      setVideoUrl(e.target.value);
-                      if (videoUploadError) setVideoUploadError("");
-                    }}
-                    placeholder="e.g. https://www.youtube.com/watch?v=... or direct .mp4 link"
-                    className="flex-1 px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-secondary outline-none bg-white"
-                  />
+                  <div className="flex-1 flex items-center gap-2">
+                    <input
+                      type="url"
+                      value={singleVideoUrlInput}
+                      onChange={(e) => {
+                        setSingleVideoUrlInput(e.target.value);
+                        if (videoUploadError) setVideoUploadError("");
+                      }}
+                      placeholder="Paste YouTube / Reel / .mp4 link & click Add"
+                      className="flex-1 px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs focus:border-secondary outline-none bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddVideoUrl}
+                      disabled={!singleVideoUrlInput.trim() || videoUrls.length >= 2}
+                      className="px-3.5 py-2.5 bg-gray-800 text-white hover:bg-black rounded-xl text-xs font-semibold shadow-sm transition-all shrink-0 disabled:opacity-40"
+                    >
+                      Add URL
+                    </button>
+                  </div>
 
                   <input
                     ref={videoInputRef}
                     type="file"
-                    accept="video/mp4,video/webm,video/quicktime"
+                    multiple
+                    accept="video/mp4,video/webm,video/quicktime,video/*"
                     onChange={handleVideoUpload}
                     className="hidden"
                   />
                   <button
                     type="button"
                     onClick={() => videoInputRef.current?.click()}
-                    disabled={uploadingVideo}
+                    disabled={uploadingVideo || videoUrls.length >= 2}
                     className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-gray-900 text-white hover:bg-black rounded-xl text-xs font-semibold shadow-sm transition-all shrink-0 disabled:opacity-50"
                   >
                     <Video className="w-3.5 h-3.5" />
-                    <span>{uploadingVideo ? "Uploading Video..." : "Upload MP4 Video"}</span>
+                    <span>
+                      {uploadingVideo
+                        ? `Uploading (${videoUploadProgress}%)...`
+                        : "Upload Video(s)"}
+                    </span>
                   </button>
                 </div>
+
+                {/* Progress Bar during large video upload */}
+                {uploadingVideo && (
+                  <div className="w-full bg-gray-200 rounded-full h-2 overflow-hidden">
+                    <div
+                      className="bg-secondary h-2 transition-all duration-200"
+                      style={{ width: `${Math.max(5, videoUploadProgress)}%` }}
+                    />
+                  </div>
+                )}
 
                 {videoUploadError && (
                   <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-600 flex items-center gap-2">
@@ -1267,32 +1380,54 @@ export default function AdminProductsPage() {
                   </div>
                 )}
 
-                {/* Video Preview */}
-                {videoUrl && (
-                  <div className="p-3 bg-white border border-gray-200 rounded-xl flex flex-col sm:flex-row items-center gap-3">
-                    <div className="w-full sm:w-48 h-28 bg-black rounded-lg overflow-hidden shrink-0 flex items-center justify-center">
-                      {videoUrl.includes("youtube.com") || videoUrl.includes("youtu.be") ? (
-                        <div className="text-white text-center p-2">
-                          <Play className="w-6 h-6 mx-auto mb-1 text-red-500 fill-red-500" />
-                          <span className="text-[10px] font-bold block">YouTube Video Linked</span>
-                        </div>
-                      ) : (
-                        <video src={videoUrl} controls className="w-full h-full object-cover" />
-                      )}
-                    </div>
-
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <p className="text-xs font-bold text-primary truncate">Product Video Ready</p>
-                      <p className="text-[10px] text-gray-400 truncate max-w-sm">{videoUrl}</p>
-                      <button
-                        type="button"
-                        onClick={() => setVideoUrl("")}
-                        className="inline-flex items-center gap-1 text-[11px] text-red-600 hover:text-red-700 font-semibold pt-1"
+                {/* Uploaded / Linked Videos Previews (up to 2) */}
+                {videoUrls.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    {videoUrls.map((vUrl, idx) => (
+                      <div
+                        key={idx}
+                        className={`p-3 bg-white border rounded-xl flex flex-col gap-2.5 ${
+                          idx === 0 ? "border-secondary ring-1 ring-secondary/20" : "border-gray-200"
+                        }`}
                       >
-                        <Trash2 className="w-3 h-3" />
-                        <span>Remove Video</span>
-                      </button>
-                    </div>
+                        <div className="w-full h-32 bg-black rounded-lg overflow-hidden flex items-center justify-center relative">
+                          {vUrl.includes("youtube.com") || vUrl.includes("youtu.be") ? (
+                            <div className="text-white text-center p-2">
+                              <Play className="w-7 h-7 mx-auto mb-1 text-red-500 fill-red-500" />
+                              <span className="text-[10px] font-bold block">YouTube Video {idx + 1}</span>
+                            </div>
+                          ) : (
+                            <video src={vUrl} controls className="w-full h-full object-contain" />
+                          )}
+                          <span className="absolute top-1.5 left-1.5 text-[9px] font-extrabold bg-black/75 text-white px-2 py-0.5 rounded">
+                            {idx === 0 ? "★ Video 1 (Main)" : `Video ${idx + 1}`}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] text-gray-400 truncate flex-1">{vUrl}</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleSetPrimaryVideo(idx)}
+                                className="text-[10px] font-bold text-secondary hover:underline"
+                              >
+                                Make Main
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveVideo(idx)}
+                              className="inline-flex items-center gap-1 text-[11px] text-red-600 hover:text-red-700 font-semibold"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Remove</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>

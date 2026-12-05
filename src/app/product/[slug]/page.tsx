@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import { ProductDetailClient } from "./ProductDetailClient";
+import { parseVideoUrls } from "@/lib/media";
 
 export const dynamic = "force-dynamic";
 
@@ -216,7 +217,8 @@ export default async function ProductPage({ params }: ProductPageProps) {
     parentCategoryName: product.category?.parent?.name || null,
     parentCategorySlug: product.category?.parent?.slug || null,
     images,
-    videoUrl: product.videoUrl || null,
+    videoUrls: parseVideoUrls(product.videoUrl),
+    videoUrl: parseVideoUrls(product.videoUrl)[0] || null,
     indicativePrice: product.indicativePrice,
     originalPrice: product.originalPrice,
     discountPercent: product.discountPercent,

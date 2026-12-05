@@ -58,7 +58,13 @@ function getEmbedVideoUrl(url: string) {
 }
 
 export function ProductDetailClient({ product, relatedProducts = [] }: ProductDetailClientProps) {
+  const videoList: string[] = Array.isArray(product.videoUrls)
+    ? product.videoUrls
+    : product.videoUrl
+    ? [product.videoUrl]
+    : [];
   const [selectedImage, setSelectedImage] = useState(product.images?.[0] || "");
+  const [selectedVideoIndex, setSelectedVideoIndex] = useState(0);
   const [viewMode, setViewMode] = useState<"image" | "video">("image");
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
   const [isOffersModalOpen, setIsOffersModalOpen] = useState(false);
@@ -175,7 +181,7 @@ export function ProductDetailClient({ product, relatedProducts = [] }: ProductDe
         {/* LEFT COLUMN (5 cols): Vertical Thumbnails + Main Media Viewer */}
         <div className="lg:col-span-5 flex flex-col gap-3">
           {/* Photos vs Video Toggle */}
-          {product.videoUrl && (
+          {videoList.length > 0 && (
             <div className="w-full flex items-center gap-2">
               <button
                 type="button"
@@ -198,14 +204,14 @@ export function ProductDetailClient({ product, relatedProducts = [] }: ProductDe
                 }`}
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Product Video</span>
+                <span>{videoList.length > 1 ? `Videos (${videoList.length})` : "Product Video"}</span>
               </button>
             </div>
           )}
 
           <div className="flex flex-col-reverse sm:flex-row gap-3 items-start">
             {/* Vertical Thumbnail Strip on Desktop / Horizontal on Mobile */}
-            {((product.images && product.images.length > 1) || product.videoUrl) && (
+            {((product.images && product.images.length > 1) || videoList.length > 0) && (
               <div className="flex sm:flex-col items-center gap-2 overflow-x-auto sm:overflow-y-auto max-w-full sm:max-h-[420px] py-1 shrink-0">
                 {product.images &&
                   product.images.map((img: string, idx: number) => (
@@ -227,39 +233,47 @@ export function ProductDetailClient({ product, relatedProducts = [] }: ProductDe
                     </button>
                   ))}
 
-                {product.videoUrl && (
+                {videoList.map((_, vIdx) => (
                   <button
+                    key={`vid-${vIdx}`}
                     type="button"
-                    onClick={() => setViewMode("video")}
+                    onClick={() => {
+                      setSelectedVideoIndex(vIdx);
+                      setViewMode("video");
+                    }}
                     className={`w-12 h-12 sm:w-14 sm:h-14 rounded-xl p-1 border transition-all shrink-0 flex flex-col items-center justify-center bg-gray-900 text-white group ${
-                      viewMode === "video"
+                      viewMode === "video" && selectedVideoIndex === vIdx
                         ? "border-secondary ring-2 ring-secondary/20"
                         : "border-gray-300 hover:border-secondary"
                     }`}
-                    title="Watch Product Video"
+                    title={`Watch Product Video ${vIdx + 1}`}
                   >
                     <Play className="w-4 h-4 fill-white group-hover:scale-110 transition-transform" />
-                    <span className="text-[8px] font-bold mt-0.5">Video</span>
+                    <span className="text-[8px] font-bold mt-0.5">
+                      {videoList.length > 1 ? `Video ${vIdx + 1}` : "Video"}
+                    </span>
                   </button>
-                )}
+                ))}
               </div>
             )}
 
             {/* Main Photo / Video Box */}
             <div className="flex-1 w-full h-72 sm:h-[420px] bg-surface rounded-2xl p-3 sm:p-4 flex items-center justify-center border border-gray-200/70 relative overflow-hidden">
-              {viewMode === "video" && product.videoUrl ? (
-                getEmbedVideoUrl(product.videoUrl) ? (
+              {viewMode === "video" && videoList[selectedVideoIndex] ? (
+                getEmbedVideoUrl(videoList[selectedVideoIndex]) ? (
                   <iframe
-                    src={getEmbedVideoUrl(product.videoUrl)}
+                    src={getEmbedVideoUrl(videoList[selectedVideoIndex])}
                     className="w-full h-full rounded-xl border-0"
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     allowFullScreen
                   />
                 ) : (
                   <video
-                    src={product.videoUrl}
+                    key={videoList[selectedVideoIndex]}
+                    src={videoList[selectedVideoIndex]}
                     controls
                     autoPlay
+                    playsInline
                     className="w-full h-full object-contain rounded-xl"
                   />
                 )
