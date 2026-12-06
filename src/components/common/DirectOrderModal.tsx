@@ -60,6 +60,7 @@ interface DirectOrderModalProps {
 interface PaymentConfig {
   upiEnabled: boolean;
   merchantUpiId: string;
+  merchantUpiIdSecondary: string;
   merchantUpiName: string;
   razorpayEnabled: boolean;
   razorpayKeyId: string;
@@ -101,6 +102,7 @@ export function DirectOrderModal({
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig>({
     upiEnabled: false,
     merchantUpiId: "",
+    merchantUpiIdSecondary: "",
     merchantUpiName: "AVNIVO Store",
     razorpayEnabled: false,
     razorpayKeyId: "",
@@ -136,6 +138,8 @@ export function DirectOrderModal({
   // Checkout step: FORM -> UPI_QR (if on-website UPI QR) -> SUCCESS
   const [checkoutStep, setCheckoutStep] = useState<"FORM" | "UPI_QR" | "SUCCESS">("FORM");
   const [pendingUpiOrder, setPendingUpiOrder] = useState<any>(null);
+  const [selectedUpiSlot, setSelectedUpiSlot] = useState<"PRIMARY" | "SECONDARY">("PRIMARY");
+  const [activeUpiVpa, setActiveUpiVpa] = useState<string>("");
   const [upiQrDataUrl, setUpiQrDataUrl] = useState<string>("");
   const [upiDeepLink, setUpiDeepLink] = useState<string>("");
   const [utrInput, setUtrInput] = useState("");
@@ -213,6 +217,7 @@ export function DirectOrderModal({
             setPaymentConfig({
               upiEnabled: Boolean(cfg.upiEnabled),
               merchantUpiId: cfg.merchantUpiId || "",
+              merchantUpiIdSecondary: cfg.merchantUpiIdSecondary || "",
               merchantUpiName: cfg.merchantUpiName || "AVNIVO Store",
               razorpayEnabled: Boolean(cfg.razorpayEnabled),
               razorpayKeyId: cfg.razorpayKeyId || "",
@@ -276,13 +281,15 @@ export function DirectOrderModal({
 
   if (!isOpen) return null;
 
-  const startOnWebsiteUpiQr = async (createdOrder: any) => {
-    const payeeVpa = encodeURIComponent(paymentConfig.merchantUpiId);
+  const generateUpiQrForVpa = async (createdOrder: any, vpa: string) => {
+    const cleanVpa = vpa.trim();
+    const payeeVpa = encodeURIComponent(cleanVpa);
     const payeeName = encodeURIComponent(paymentConfig.merchantUpiName || "AVNIVO Store");
     const amt = Number(createdOrder.totalAmount).toFixed(2);
     const note = encodeURIComponent(`AVNIVO Order ${createdOrder.orderNumber}`);
     const link = `upi://pay?pa=${payeeVpa}&pn=${payeeName}&am=${amt}&tn=${note}&cu=INR`;
 
+    setActiveUpiVpa(cleanVpa);
     setUpiDeepLink(link);
     try {
       const qrUrl = await QRCode.toDataURL(link, { width: 220, margin: 2 });
@@ -290,6 +297,13 @@ export function DirectOrderModal({
     } catch {
       setUpiQrDataUrl("");
     }
+  };
+
+  const startOnWebsiteUpiQr = async (createdOrder: any) => {
+    const defaultSlot = paymentConfig.merchantUpiId ? "PRIMARY" : "SECONDARY";
+    const initialVpa = paymentConfig.merchantUpiId || paymentConfig.merchantUpiIdSecondary;
+    setSelectedUpiSlot(defaultSlot);
+    await generateUpiQrForVpa(createdOrder, initialVpa);
     setPendingUpiOrder(createdOrder);
     setCheckoutStep("UPI_QR");
   };
@@ -430,10 +444,10 @@ export function DirectOrderModal({
         return;
       }
 
-      // 2. If On-Website Direct UPI QR is configured & user chose UPI (or EMI/CARD fallback with UPI QR)
+      // 2. If On-Website Direct UPI QR is configured & user chose UPI
       if (
         paymentConfig.upiEnabled &&
-        paymentConfig.merchantUpiId &&
+        (paymentConfig.merchantUpiId || paymentConfig.merchantUpiIdSecondary) &&
         paymentMethod === "UPI"
       ) {
         await startOnWebsiteUpiQr(createdOrder);
@@ -674,6 +688,40 @@ export function DirectOrderModal({
                 </span>
               </div>
 
+              {/* PhonePe / Google Pay Switcher if both UPI IDs configured */}
+              {paymentConfig.merchantUpiId && paymentConfig.merchantUpiIdSecondary && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedUpiSlot("PRIMARY");
+                      generateUpiQrForVpa(pendingUpiOrder, paymentConfig.merchantUpiId);
+                    }}
+                    className={`py-2 px-3 rounded-xl border text-[11px] font-bold transition-all ${
+                      selectedUpiSlot === "PRIMARY"
+                        ? "bg-purple-600 text-white border-purple-600 shadow-sm"
+                        : "bg-white text-primary border-emerald-200 hover:border-purple-400"
+                    }`}
+                  >
+                    PhonePe UPI
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedUpiSlot("SECONDARY");
+                      generateUpiQrForVpa(pendingUpiOrder, paymentConfig.merchantUpiIdSecondary);
+                    }}
+                    className={`py-2 px-3 rounded-xl border text-[11px] font-bold transition-all ${
+                      selectedUpiSlot === "SECONDARY"
+                        ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                        : "bg-white text-primary border-emerald-200 hover:border-blue-400"
+                    }`}
+                  >
+                    Google Pay UPI
+                  </button>
+                </div>
+              )}
+
               {upiQrDataUrl && (
                 <div className="bg-white p-3 rounded-2xl inline-block border border-emerald-200 shadow-sm mx-auto">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -690,15 +738,17 @@ export function DirectOrderModal({
 
               <div className="bg-white rounded-xl p-2.5 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
                 <div className="text-left min-w-0">
-                  <span className="text-[10px] text-gray-400 block">Pay to UPI ID:</span>
+                  <span className="text-[10px] text-gray-400 block">
+                    Pay to {selectedUpiSlot === "SECONDARY" ? "Google Pay" : "PhonePe"} UPI ID:
+                  </span>
                   <strong className="font-mono text-primary truncate block">
-                    {paymentConfig.merchantUpiId}
+                    {activeUpiVpa || paymentConfig.merchantUpiId}
                   </strong>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
-                    navigator.clipboard.writeText(paymentConfig.merchantUpiId);
+                    navigator.clipboard.writeText(activeUpiVpa || paymentConfig.merchantUpiId);
                     setCopiedUpi(true);
                     setTimeout(() => setCopiedUpi(false), 1800);
                   }}

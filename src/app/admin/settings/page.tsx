@@ -39,6 +39,7 @@ export default function AdminSettingsPage() {
   // On-Website Payment Collection Settings
   const [upiEnabled, setUpiEnabled] = useState(true);
   const [merchantUpiId, setMerchantUpiId] = useState("");
+  const [merchantUpiIdSecondary, setMerchantUpiIdSecondary] = useState("");
   const [merchantUpiName, setMerchantUpiName] = useState("AVNIVO Store");
   const [razorpayEnabled, setRazorpayEnabled] = useState(false);
   const [razorpayKeyId, setRazorpayKeyId] = useState("");
@@ -62,6 +63,7 @@ export default function AdminSettingsPage() {
           if (data.settings.instagramUrl) setInstagramUrl(data.settings.instagramUrl);
           if (data.settings.upiEnabled !== undefined) setUpiEnabled(Boolean(data.settings.upiEnabled));
           if (data.settings.merchantUpiId) setMerchantUpiId(data.settings.merchantUpiId);
+          if (data.settings.merchantUpiIdSecondary) setMerchantUpiIdSecondary(data.settings.merchantUpiIdSecondary);
           if (data.settings.merchantUpiName) setMerchantUpiName(data.settings.merchantUpiName);
           if (data.settings.razorpayEnabled !== undefined) setRazorpayEnabled(Boolean(data.settings.razorpayEnabled));
           if (data.settings.razorpayKeyId) setRazorpayKeyId(data.settings.razorpayKeyId);
@@ -90,6 +92,7 @@ export default function AdminSettingsPage() {
         instagramUrl,
         upiEnabled,
         merchantUpiId: merchantUpiId.trim(),
+        merchantUpiIdSecondary: merchantUpiIdSecondary.trim(),
         merchantUpiName: merchantUpiName.trim() || "AVNIVO Store",
         razorpayEnabled,
         razorpayKeyId: razorpayKeyId.trim(),
@@ -303,16 +306,28 @@ export default function AdminSettingsPage() {
                   </label>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">
-                      Your Business / Personal UPI ID (VPA)
+                      PhonePe / Primary UPI ID
                     </label>
                     <input
                       type="text"
                       value={merchantUpiId}
                       onChange={(e) => setMerchantUpiId(e.target.value)}
-                      placeholder="e.g. yourname@okicici or 9876543210@ybl"
+                      placeholder="e.g. 9519073791@ibl"
+                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:border-secondary"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Google Pay / Secondary UPI ID
+                    </label>
+                    <input
+                      type="text"
+                      value={merchantUpiIdSecondary}
+                      onChange={(e) => setMerchantUpiIdSecondary(e.target.value)}
+                      placeholder="e.g. rishabhpal549@oksbi"
                       className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:border-secondary"
                     />
                   </div>

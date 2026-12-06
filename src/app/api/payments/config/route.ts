@@ -8,6 +8,7 @@ export async function GET() {
   return NextResponse.json({
     upiEnabled: cfg.upiEnabled,
     merchantUpiId: cfg.upiEnabled ? cfg.merchantUpiId : "",
+    merchantUpiIdSecondary: cfg.upiEnabled ? cfg.merchantUpiIdSecondary : "",
     merchantUpiName: cfg.merchantUpiName,
     razorpayEnabled: cfg.razorpayEnabled,
     razorpayKeyId: cfg.razorpayEnabled ? cfg.razorpayKeyId : "",

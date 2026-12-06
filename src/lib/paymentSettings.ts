@@ -6,6 +6,7 @@ const SUPABASE_KEY =
 export interface PaymentConfig {
   upiEnabled: boolean;
   merchantUpiId: string;
+  merchantUpiIdSecondary: string;
   merchantUpiName: string;
   razorpayEnabled: boolean;
   razorpayKeyId: string;
@@ -38,11 +39,12 @@ export async function getServerPaymentConfig(): Promise<PaymentConfig> {
   }
 
   const merchantUpiId = String(map.merchantUpiId || process.env.MERCHANT_UPI_ID || "").trim();
+  const merchantUpiIdSecondary = String(map.merchantUpiIdSecondary || "").trim();
   const merchantUpiName = String(map.merchantUpiName || process.env.MERCHANT_UPI_NAME || "AVNIVO Store").trim();
   const upiEnabled =
     map.upiEnabled !== undefined
-      ? Boolean(map.upiEnabled) && merchantUpiId.length > 0
-      : merchantUpiId.length > 0;
+      ? Boolean(map.upiEnabled) && (merchantUpiId.length > 0 || merchantUpiIdSecondary.length > 0)
+      : merchantUpiId.length > 0 || merchantUpiIdSecondary.length > 0;
 
   const razorpayKeyId = String(map.razorpayKeyId || process.env.RAZORPAY_KEY_ID || "").trim();
   const razorpayKeySecret = String(map.razorpayKeySecret || process.env.RAZORPAY_KEY_SECRET || "").trim();
@@ -54,6 +56,7 @@ export async function getServerPaymentConfig(): Promise<PaymentConfig> {
   return {
     upiEnabled,
     merchantUpiId,
+    merchantUpiIdSecondary,
     merchantUpiName,
     razorpayEnabled,
     razorpayKeyId,
