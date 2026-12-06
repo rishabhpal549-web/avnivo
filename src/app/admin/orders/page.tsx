@@ -70,6 +70,30 @@ export default function AdminOrdersPage() {
     }
   };
 
+  const handleVerifyPayment = async (id: string) => {
+    setUpdatingId(id);
+    try {
+      const res = await fetch("/api/admin/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, paymentStatus: "PAID", status: "CONFIRMED" }),
+      });
+      if (res.ok) {
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === id ? { ...o, paymentStatus: "PAID", status: "CONFIRMED" } : o
+          )
+        );
+      } else {
+        alert("Failed to verify payment.");
+      }
+    } catch {
+      alert("Error verifying payment.");
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
   // Stats
   const totalOrders = orders.length;
   const pendingOrders = orders.filter((o) => o.status === "PENDING").length;
@@ -403,11 +427,43 @@ export default function AdminOrdersPage() {
                         {order.paymentMethod === "COD"
                           ? "Cash on Delivery"
                           : order.paymentMethod === "CARD"
-                          ? "Card / Bank Offer"
+                          ? "Card / Online"
                           : order.paymentMethod === "EMI"
                           ? "Easy Monthly EMI"
                           : "UPI / Online"}
                       </span>
+                    </div>
+
+                    {/* Payment Status & UTR / Razorpay Ref */}
+                    <div className="space-y-1.5">
+                      <span
+                        className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          order.paymentStatus === "PAID"
+                            ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                            : order.paymentStatus === "PAYMENT_SUBMITTED"
+                            ? "bg-amber-100 text-amber-800 border-amber-300"
+                            : "bg-gray-100 text-gray-600 border-gray-200"
+                        }`}
+                      >
+                        Payment: {order.paymentStatus || "PENDING"}
+                      </span>
+
+                      {order.paymentReference && (
+                        <div className="text-[10px] font-mono bg-white px-2 py-1 rounded border border-gray-200 text-primary break-all">
+                          <strong>Ref / UTR:</strong> {order.paymentReference}
+                        </div>
+                      )}
+
+                      {order.paymentStatus !== "PAID" && order.paymentMethod !== "COD" && (
+                        <button
+                          type="button"
+                          onClick={() => handleVerifyPayment(order.id)}
+                          disabled={updatingId === order.id}
+                          className="w-full py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] rounded-lg transition-colors shadow-sm"
+                        >
+                          ✓ Verify &amp; Mark PAID
+                        </button>
+                      )}
                     </div>
 
                     {order.isEmi && (

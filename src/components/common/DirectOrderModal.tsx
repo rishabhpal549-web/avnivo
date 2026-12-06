@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import QRCode from "qrcode";
 import {
   X,
   ShoppingBag,
@@ -18,6 +19,10 @@ import {
   Smartphone,
   Check,
   CalendarClock,
+  Copy,
+  QrCode,
+  ExternalLink,
+  Lock,
 } from "lucide-react";
 import { formatINR } from "@/lib/utils";
 import {
@@ -52,6 +57,27 @@ interface DirectOrderModalProps {
   preselectedEmiTenure?: number;
 }
 
+interface PaymentConfig {
+  upiEnabled: boolean;
+  merchantUpiId: string;
+  merchantUpiName: string;
+  razorpayEnabled: boolean;
+  razorpayKeyId: string;
+}
+
+function loadRazorpayScript(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined") return resolve(false);
+    if ((window as any).Razorpay) return resolve(true);
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 export function DirectOrderModal({
   isOpen,
   onClose,
@@ -71,6 +97,14 @@ export function DirectOrderModal({
       ? Math.max(1, Number(product.stockQuantity))
       : 10;
   const codAllowed = product.codAvailable !== false;
+
+  const [paymentConfig, setPaymentConfig] = useState<PaymentConfig>({
+    upiEnabled: false,
+    merchantUpiId: "",
+    merchantUpiName: "AVNIVO Store",
+    razorpayEnabled: false,
+    razorpayKeyId: "",
+  });
 
   const [quantity, setQuantity] = useState(initialQuantity);
   const [selectedSize, setSelectedSize] = useState(initialSize || sizes[0] || "");
@@ -98,6 +132,14 @@ export function DirectOrderModal({
   } | null>(null);
   const [couponLoading, setCouponLoading] = useState(false);
   const [couponError, setCouponError] = useState("");
+
+  // Checkout step: FORM -> UPI_QR (if on-website UPI QR) -> SUCCESS
+  const [checkoutStep, setCheckoutStep] = useState<"FORM" | "UPI_QR" | "SUCCESS">("FORM");
+  const [pendingUpiOrder, setPendingUpiOrder] = useState<any>(null);
+  const [upiQrDataUrl, setUpiQrDataUrl] = useState<string>("");
+  const [upiDeepLink, setUpiDeepLink] = useState<string>("");
+  const [utrInput, setUtrInput] = useState("");
+  const [copiedUpi, setCopiedUpi] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -164,12 +206,34 @@ export function DirectOrderModal({
 
   useEffect(() => {
     if (isOpen) {
+      fetch("/api/payments/config")
+        .then((res) => res.json())
+        .then((cfg) => {
+          if (cfg) {
+            setPaymentConfig({
+              upiEnabled: Boolean(cfg.upiEnabled),
+              merchantUpiId: cfg.merchantUpiId || "",
+              merchantUpiName: cfg.merchantUpiName || "AVNIVO Store",
+              razorpayEnabled: Boolean(cfg.razorpayEnabled),
+              razorpayKeyId: cfg.razorpayKeyId || "",
+            });
+          }
+        })
+        .catch(() => {});
+
       setQuantity(Math.min(maxStock, Math.max(1, initialQuantity)));
       setSelectedSize(initialSize || sizes[0] || "");
       setSelectedColor(initialColor || colors[0] || "");
       setError("");
       setOrderSuccess(null);
-      if (preselectedPaymentMethod === "EMI" && isProductEmiEligible(unitPrice * initialQuantity, product.emiEnabled, product.noCostEmi)) {
+      setPendingUpiOrder(null);
+      setCheckoutStep("FORM");
+      setUtrInput("");
+
+      if (
+        preselectedPaymentMethod === "EMI" &&
+        isProductEmiEligible(unitPrice * initialQuantity, product.emiEnabled, product.noCostEmi)
+      ) {
         setPaymentMethod("EMI");
         setEmiTenureMonths(preselectedEmiTenure || 6);
       } else if (!preselectedCouponCode) {
@@ -211,6 +275,96 @@ export function DirectOrderModal({
   }, [quantity, paymentMethod]);
 
   if (!isOpen) return null;
+
+  const startOnWebsiteUpiQr = async (createdOrder: any) => {
+    const payeeVpa = encodeURIComponent(paymentConfig.merchantUpiId);
+    const payeeName = encodeURIComponent(paymentConfig.merchantUpiName || "AVNIVO Store");
+    const amt = Number(createdOrder.totalAmount).toFixed(2);
+    const note = encodeURIComponent(`AVNIVO Order ${createdOrder.orderNumber}`);
+    const link = `upi://pay?pa=${payeeVpa}&pn=${payeeName}&am=${amt}&tn=${note}&cu=INR`;
+
+    setUpiDeepLink(link);
+    try {
+      const qrUrl = await QRCode.toDataURL(link, { width: 220, margin: 2 });
+      setUpiQrDataUrl(qrUrl);
+    } catch {
+      setUpiQrDataUrl("");
+    }
+    setPendingUpiOrder(createdOrder);
+    setCheckoutStep("UPI_QR");
+  };
+
+  const startRazorpayCheckout = async (createdOrder: any) => {
+    const loaded = await loadRazorpayScript();
+    if (!loaded || !(window as any).Razorpay) {
+      throw new Error("Could not load Razorpay payment window. Please check your internet connection.");
+    }
+
+    const rzpOrderRes = await fetch("/api/payments/razorpay/create-order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderId: createdOrder.id }),
+    });
+    const rzpOrderData = await rzpOrderRes.json();
+    if (!rzpOrderRes.ok) {
+      throw new Error(rzpOrderData.error || "Failed to initiate Razorpay payment.");
+    }
+
+    return new Promise<void>((resolve, reject) => {
+      const options = {
+        key: rzpOrderData.keyId,
+        amount: rzpOrderData.amountPaise,
+        currency: rzpOrderData.currency || "INR",
+        name: paymentConfig.merchantUpiName || "AVNIVO Store",
+        description: `Order #${createdOrder.orderNumber} - ${createdOrder.productName}`,
+        order_id: rzpOrderData.razorpayOrderId,
+        prefill: {
+          name: createdOrder.customerName,
+          contact: createdOrder.customerPhone,
+          email: customerEmail.trim() || undefined,
+        },
+        theme: {
+          color: "#0f172a",
+        },
+        handler: async (response: any) => {
+          try {
+            const verifyRes = await fetch("/api/payments/razorpay/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                orderId: createdOrder.id,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            });
+            const verifyData = await verifyRes.json();
+            if (!verifyRes.ok) {
+              reject(new Error(verifyData.error || "Payment verification failed."));
+              return;
+            }
+            setOrderSuccess({
+              ...createdOrder,
+              paymentStatus: "PAID",
+              paymentReference: verifyData.paymentReference,
+            });
+            setCheckoutStep("SUCCESS");
+            resolve();
+          } catch (err: any) {
+            reject(err);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            reject(new Error("Payment popup was closed before completing payment. Your order ID is saved as pending."));
+          },
+        },
+      };
+
+      const rzp = new (window as any).Razorpay(options);
+      rzp.open();
+    });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -262,7 +416,33 @@ export function DirectOrderModal({
         throw new Error(data.error || "Failed to place order. Please try again.");
       }
 
-      setOrderSuccess(data.order);
+      const createdOrder = data.order;
+
+      // 1. If Razorpay Gateway is enabled & user chose CARD, EMI, or UPI (when UPI QR isn't overriding)
+      if (
+        paymentConfig.razorpayEnabled &&
+        paymentConfig.razorpayKeyId &&
+        (paymentMethod === "CARD" ||
+          paymentMethod === "EMI" ||
+          (paymentMethod === "UPI" && !paymentConfig.upiEnabled))
+      ) {
+        await startRazorpayCheckout(createdOrder);
+        return;
+      }
+
+      // 2. If On-Website Direct UPI QR is configured & user chose UPI (or EMI/CARD fallback with UPI QR)
+      if (
+        paymentConfig.upiEnabled &&
+        paymentConfig.merchantUpiId &&
+        paymentMethod === "UPI"
+      ) {
+        await startOnWebsiteUpiQr(createdOrder);
+        return;
+      }
+
+      // 3. COD or Order Request Confirmation
+      setOrderSuccess(createdOrder);
+      setCheckoutStep("SUCCESS");
     } catch (err: any) {
       setError(err.message || "An unexpected error occurred.");
     } finally {
@@ -270,9 +450,46 @@ export function DirectOrderModal({
     }
   };
 
+  const handleConfirmUtr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingUpiOrder) return;
+    setError("");
+    const cleanUtr = utrInput.trim().toUpperCase();
+    if (!cleanUtr || cleanUtr.length < 8) {
+      setError("Please enter the 12-digit UPI Transaction ID / UTR number shown in your payment app.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch("/api/payments/upi-confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: pendingUpiOrder.id,
+          utrNumber: cleanUtr,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to submit UPI Transaction ID.");
+      }
+      setOrderSuccess({
+        ...pendingUpiOrder,
+        paymentStatus: "PAYMENT_SUBMITTED",
+        paymentReference: data.paymentReference,
+      });
+      setCheckoutStep("SUCCESS");
+    } catch (err: any) {
+      setError(err.message || "Error confirming UPI payment.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const getPaymentLabel = (pm: string) => {
-    if (pm === "UPI") return "UPI (GPay / PhonePe / Paytm)";
-    if (pm === "CARD") return "Credit / Debit Card (Payment Link)";
+    if (pm === "UPI") return "UPI / QR (On Website)";
+    if (pm === "CARD") return "Credit / Debit Card";
     if (pm === "EMI") return "Easy Monthly EMI";
     return "Cash on Delivery";
   };
@@ -286,20 +503,26 @@ export function DirectOrderModal({
     const emiText = order.isEmi
       ? `\n🗓️ *EMI Plan:* ${order.emiPlanLabel || `${order.emiTenureMonths} Months EMI`} (${formatINR(order.emiMonthlyAmount || 0)}/month)`
       : "";
+    const payRefText = order.paymentReference
+      ? `\n✅ *Payment Ref / UTR:* ${order.paymentReference} (${order.paymentStatus})`
+      : "";
     const text = encodeURIComponent(
-      `Hello AVNIVO Store! 🛍️\nI just placed an order on avnivo.in!\n\n` +
+      `Hello AVNIVO Store! 🛍️\nI placed an order on avnivo.in!\n\n` +
         `📦 *Order ID:* ${order.orderNumber}\n` +
         `🏷️ *Product:* ${order.productName}${sizeText}${colorText}\n` +
         `🔢 *Quantity:* ${order.quantity}${couponText}${emiText}\n` +
         `💰 *Final Amount:* ${formatINR(order.totalAmount)}\n` +
-        `💳 *Payment:* ${getPaymentLabel(order.paymentMethod)}\n` +
+        `💳 *Payment:* ${getPaymentLabel(order.paymentMethod)}${payRefText}\n` +
         `👤 *Name:* ${order.customerName}\n` +
         `📞 *Phone:* ${order.customerPhone}\n` +
         `📍 *Delivery Address:* ${order.customerAddress}, ${order.city || ""} - ${order.pincode}\n\n` +
-        `Please confirm my order and share ${order.isEmi ? "EMI payment link & " : ""}dispatch details!`
+        `Please share tracking & dispatch updates!`
     );
     return `https://wa.me/919519572366?text=${text}`;
   };
+
+  const showUpiOnSiteBadge = paymentConfig.upiEnabled && paymentConfig.merchantUpiId;
+  const showRazorpayOnSiteBadge = paymentConfig.razorpayEnabled && paymentConfig.razorpayKeyId;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm overflow-y-auto">
@@ -307,15 +530,25 @@ export function DirectOrderModal({
         {/* Header */}
         <div className="bg-gradient-to-r from-primary to-primary-light text-white px-5 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <ShoppingBag className="w-5 h-5 text-secondary" />
+            {checkoutStep === "UPI_QR" ? (
+              <QrCode className="w-5 h-5 text-accent" />
+            ) : (
+              <ShoppingBag className="w-5 h-5 text-secondary" />
+            )}
             <div>
               <h3 className="font-bold text-base leading-tight font-display">
-                {orderSuccess ? "Order Confirmed! 🎉" : "Order Directly from AVNIVO Store"}
+                {checkoutStep === "SUCCESS"
+                  ? "Order Confirmed! 🎉"
+                  : checkoutStep === "UPI_QR"
+                  ? "Complete UPI Payment on AVNIVO"
+                  : "Checkout & Pay on AVNIVO"}
               </h3>
               <p className="text-[11px] text-gray-300">
-                {orderSuccess
-                  ? "Your order has been recorded"
-                  : "Fast delivery across India • Coupons & Offers Supported"}
+                {checkoutStep === "SUCCESS"
+                  ? "Your order & payment details are saved"
+                  : checkoutStep === "UPI_QR"
+                  ? "Scan QR or tap Pay App, then enter UTR number below"
+                  : "100% Secure On-Website Payment • Fast Delivery"}
               </p>
             </div>
           </div>
@@ -327,8 +560,8 @@ export function DirectOrderModal({
           </button>
         </div>
 
-        {orderSuccess ? (
-          /* Success Screen */
+        {/* STEP 3: SUCCESS SCREEN */}
+        {checkoutStep === "SUCCESS" && orderSuccess ? (
           <div className="p-6 text-center space-y-4">
             <div className="w-16 h-16 rounded-full bg-green-100 text-green-600 flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-10 h-10" />
@@ -336,7 +569,11 @@ export function DirectOrderModal({
 
             <div>
               <span className="text-xs font-bold text-secondary uppercase tracking-widest">
-                Congratulations!
+                {orderSuccess.paymentStatus === "PAID"
+                  ? "Payment Verified!"
+                  : orderSuccess.paymentStatus === "PAYMENT_SUBMITTED"
+                  ? "UPI Payment Submitted!"
+                  : "Order Recorded!"}
               </span>
               <h4 className="text-xl font-black text-primary font-display mt-0.5">
                 Order Placed Successfully!
@@ -382,6 +619,12 @@ export function DirectOrderModal({
                   {getPaymentLabel(orderSuccess.paymentMethod)}
                 </span>
               </div>
+              {orderSuccess.paymentReference && (
+                <div className="flex justify-between items-center border-b pb-2 text-emerald-800 bg-emerald-50/70 px-2 py-1 rounded">
+                  <span className="font-semibold">Payment Ref / UTR:</span>
+                  <span className="font-mono font-black">{orderSuccess.paymentReference}</span>
+                </div>
+              )}
               {orderSuccess.isEmi && (
                 <div className="flex justify-between items-center border-b pb-2 text-indigo-700 bg-indigo-50/70 px-2 py-1.5 rounded-lg">
                   <span className="font-semibold">Selected EMI Plan:</span>
@@ -407,11 +650,7 @@ export function DirectOrderModal({
                 className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl shadow-md transition-all text-xs sm:text-sm"
               >
                 <Send className="w-4 h-4" />
-                <span>
-                  {orderSuccess.paymentMethod === "COD"
-                    ? "Send Order Details to WhatsApp Support"
-                    : "Get Instant UPI / Card Payment Link on WhatsApp"}
-                </span>
+                <span>Send Order Receipt to WhatsApp</span>
               </a>
 
               <button
@@ -422,8 +661,109 @@ export function DirectOrderModal({
               </button>
             </div>
           </div>
+        ) : checkoutStep === "UPI_QR" && pendingUpiOrder ? (
+          /* STEP 2: ON-WEBSITE DIRECT UPI QR PAYMENT SCREEN */
+          <form onSubmit={handleConfirmUtr} className="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-center space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-emerald-900">
+                  Order #{pendingUpiOrder.orderNumber}
+                </span>
+                <span className="text-lg font-black text-emerald-800">
+                  {formatINR(pendingUpiOrder.totalAmount)}
+                </span>
+              </div>
+
+              {upiQrDataUrl && (
+                <div className="bg-white p-3 rounded-2xl inline-block border border-emerald-200 shadow-sm mx-auto">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={upiQrDataUrl}
+                    alt="Scan to Pay via UPI"
+                    className="w-44 h-44 mx-auto"
+                  />
+                  <span className="text-[10px] font-bold text-gray-500 block mt-1">
+                    Scan with GPay • PhonePe • Paytm • BHIM
+                  </span>
+                </div>
+              )}
+
+              <div className="bg-white rounded-xl p-2.5 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+                <div className="text-left min-w-0">
+                  <span className="text-[10px] text-gray-400 block">Pay to UPI ID:</span>
+                  <strong className="font-mono text-primary truncate block">
+                    {paymentConfig.merchantUpiId}
+                  </strong>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(paymentConfig.merchantUpiId);
+                    setCopiedUpi(true);
+                    setTimeout(() => setCopiedUpi(false), 1800);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-emerald-100 text-emerald-800 font-bold text-[11px] flex items-center gap-1 shrink-0"
+                >
+                  {copiedUpi ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedUpi ? "Copied" : "Copy UPI"}</span>
+                </button>
+              </div>
+
+              {upiDeepLink && (
+                <a
+                  href={upiDeepLink}
+                  className="w-full inline-flex items-center justify-center gap-2 bg-primary hover:bg-primary/90 text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-sm transition-colors"
+                >
+                  <Smartphone className="w-4 h-4" />
+                  <span>Open GPay / PhonePe / Paytm App</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+            </div>
+
+            {error && (
+              <div className="p-3 text-xs bg-red-50 text-red-700 border border-red-200 rounded-xl">
+                {error}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-primary">
+                Enter 12-Digit UPI Transaction ID / UTR Number *
+              </label>
+              <input
+                type="text"
+                required
+                value={utrInput}
+                onChange={(e) => setUtrInput(e.target.value.toUpperCase())}
+                placeholder="e.g. 434219876543"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 font-mono text-sm font-bold uppercase focus:outline-none focus:ring-2 focus:ring-secondary/30"
+              />
+              <p className="text-[10px] text-gray-500">
+                After paying ₹{pendingUpiOrder.totalAmount} in your UPI app, copy the UTR / UPI Ref No. and paste it above to confirm your order.
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-6 rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 text-sm disabled:opacity-50"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Verifying Payment...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Confirm Payment &amp; Complete Order</span>
+                </>
+              )}
+            </button>
+          </form>
         ) : (
-          /* Order Form */
+          /* STEP 1: ADDRESS, PAYMENT MODE & COUPONS FORM */
           <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
             {/* Product Summary Card */}
             <div className="bg-surface p-3 rounded-2xl border border-gray-200 space-y-2.5">
@@ -479,7 +819,6 @@ export function DirectOrderModal({
                 </div>
               </div>
 
-              {/* Size & Color Pills inside Checkout */}
               {(sizes.length > 0 || colors.length > 0) && (
                 <div className="pt-2 border-t border-gray-200/70 flex flex-wrap gap-3 text-[11px]">
                   {sizes.length > 0 && (
@@ -525,7 +864,7 @@ export function DirectOrderModal({
               </div>
             )}
 
-            {/* Customer Contact Details */}
+            {/* 1. Customer Contact Details */}
             <div className="space-y-3">
               <span className="text-xs font-bold text-primary uppercase tracking-wider block">
                 1. Delivery &amp; Contact Details
@@ -622,13 +961,21 @@ export function DirectOrderModal({
               </div>
             </div>
 
-            {/* Payment Method Selector */}
+            {/* 2. Payment Method Selector */}
             <div className="space-y-2 pt-2 border-t border-gray-100">
-              <span className="text-xs font-bold text-primary uppercase tracking-wider block">
-                2. Choose Payment Mode
-              </span>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-primary uppercase tracking-wider block">
+                  2. Pay on AVNIVO Website
+                </span>
+                {(showUpiOnSiteBadge || showRazorpayOnSiteBadge) && (
+                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full flex items-center gap-1">
+                    <Lock className="w-2.5 h-2.5" />
+                    <span>Instant Pay Active</span>
+                  </span>
+                )}
+              </div>
 
-              <div className={`grid grid-cols-2 ${emiEligible ? "sm:grid-cols-2" : "sm:grid-cols-3"} gap-2`}>
+              <div className="grid grid-cols-2 gap-2">
                 {codAllowed && (
                   <label
                     onClick={() => setPaymentMethod("COD")}
@@ -656,8 +1003,12 @@ export function DirectOrderModal({
                 >
                   <Smartphone className="w-4 h-4 text-secondary shrink-0" />
                   <div>
-                    <div className="text-[11px] font-bold text-primary">UPI / QR</div>
-                    <div className="text-[9px] text-gray-500">GPay, PhonePe</div>
+                    <div className="text-[11px] font-bold text-primary">
+                      {showUpiOnSiteBadge ? "UPI QR Pay Now" : "UPI / GPay / PhonePe"}
+                    </div>
+                    <div className="text-[9px] text-gray-500">
+                      {showUpiOnSiteBadge ? "Scan QR on website" : "Pay via UPI"}
+                    </div>
                   </div>
                 </label>
 
@@ -671,8 +1022,12 @@ export function DirectOrderModal({
                 >
                   <CreditCard className="w-4 h-4 text-indigo-600 shrink-0" />
                   <div>
-                    <div className="text-[11px] font-bold text-primary">Card / Bank</div>
-                    <div className="text-[9px] text-gray-500">Pay Link / Card</div>
+                    <div className="text-[11px] font-bold text-primary">
+                      {showRazorpayOnSiteBadge ? "Cards / Netbanking" : "Card / Bank"}
+                    </div>
+                    <div className="text-[9px] text-gray-500">
+                      {showRazorpayOnSiteBadge ? "Instant Razorpay popup" : "Online Card Pay"}
+                    </div>
                   </div>
                 </label>
 
@@ -723,9 +1078,7 @@ export function DirectOrderModal({
                             : "bg-white text-primary border-gray-200 hover:border-indigo-300"
                         }`}
                       >
-                        <div className="text-[11px] font-black">
-                          {formatINR(plan.monthlyEmi)}/mo
-                        </div>
+                        <div className="text-[11px] font-black">{formatINR(plan.monthlyEmi)}/mo</div>
                         <div
                           className={`text-[10px] ${
                             emiTenureMonths === plan.months ? "text-indigo-100" : "text-gray-500"
@@ -747,7 +1100,11 @@ export function DirectOrderModal({
                       </div>
                       <div className="flex justify-between">
                         <span className="text-gray-500">Total Interest:</span>
-                        <strong className={selectedEmiPlan.totalInterest === 0 ? "text-emerald-700" : "text-gray-700"}>
+                        <strong
+                          className={
+                            selectedEmiPlan.totalInterest === 0 ? "text-emerald-700" : "text-gray-700"
+                          }
+                        >
                           {selectedEmiPlan.totalInterest === 0
                             ? "₹0 (No Cost EMI)"
                             : formatINR(selectedEmiPlan.totalInterest)}
@@ -759,10 +1116,6 @@ export function DirectOrderModal({
                       </div>
                     </div>
                   )}
-
-                  <p className="text-[10px] text-indigo-900/80 leading-relaxed">
-                    A secure Bank / Credit Card / Bajaj Finserv EMI Payment Link will be shared on your WhatsApp/Email to activate monthly installments before dispatch.
-                  </p>
                 </div>
               )}
             </div>
@@ -820,7 +1173,6 @@ export function DirectOrderModal({
                 </div>
               )}
 
-              {/* Quick Tap Chips for Available Offers */}
               {activeCoupons.length > 0 && !appliedCoupon && (
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {activeCoupons.map((c: any) => (
@@ -851,11 +1203,13 @@ export function DirectOrderModal({
               )}
             </div>
 
-            {/* Order Total & Place Order Button */}
+            {/* Order Total & Pay / Place Order Button */}
             <div className="pt-3 border-t border-gray-100 space-y-2.5">
               <div className="space-y-1 text-xs">
                 <div className="flex justify-between text-gray-500">
-                  <span>Item Subtotal ({quantity} × {formatINR(unitPrice)}):</span>
+                  <span>
+                    Item Subtotal ({quantity} × {formatINR(unitPrice)}):
+                  </span>
                   <span>{formatINR(subtotalAmount)}</span>
                 </div>
                 {discountAmount > 0 && (
@@ -880,13 +1234,20 @@ export function DirectOrderModal({
                 {loading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Confirming Order...</span>
+                    <span>Processing...</span>
                   </>
                 ) : (
                   <>
                     <ShoppingBag className="w-4 h-4" />
                     <span>
-                      {paymentMethod === "EMI" && selectedEmiPlan
+                      {paymentMethod === "UPI" && showUpiOnSiteBadge
+                        ? `Pay ${formatINR(totalAmount)} via UPI QR`
+                        : showRazorpayOnSiteBadge &&
+                          (paymentMethod === "CARD" ||
+                            paymentMethod === "EMI" ||
+                            paymentMethod === "UPI")
+                        ? `Pay ${formatINR(totalAmount)} Online Now`
+                        : paymentMethod === "EMI" && selectedEmiPlan
                         ? `Place EMI Order (${formatINR(selectedEmiPlan.monthlyEmi)}/mo)`
                         : `Place Order (${formatINR(totalAmount)})`}
                     </span>

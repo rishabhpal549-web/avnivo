@@ -267,6 +267,10 @@ model Order {
   state             String?
   pincode           String?
   paymentMethod     String?     @default("COD")
+  paymentStatus     String      @default("PENDING") // PENDING, AWAITING_PAYMENT, PAYMENT_SUBMITTED, PAID, FAILED
+  paymentReference  String?
+  razorpayOrderId   String?
+  razorpayPaymentId String?
   couponCode        String?
   discountAmount    Float       @default(0)
   subtotalAmount    Float?

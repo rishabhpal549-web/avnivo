@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const endpoint = `${SUPABASE_URL}/rest/v1/Order?select=id,orderNumber,customerName,customerPhone,customerEmail,customerAddress,city,state,pincode,paymentMethod,couponCode,discountAmount,subtotalAmount,isEmi,emiTenureMonths,emiMonthlyAmount,emiInterestRate,emiTotalPayable,emiPlanLabel,notes,status,totalAmount,currency,createdAt,updatedAt,items:OrderItem(id,productId,productTitle,productImage,quantity,unitPrice,selectedSize,selectedColor)&order=createdAt.desc`;
+    const endpoint = `${SUPABASE_URL}/rest/v1/Order?select=id,orderNumber,customerName,customerPhone,customerEmail,customerAddress,city,state,pincode,paymentMethod,paymentStatus,paymentReference,razorpayOrderId,razorpayPaymentId,couponCode,discountAmount,subtotalAmount,isEmi,emiTenureMonths,emiMonthlyAmount,emiInterestRate,emiTotalPayable,emiPlanLabel,notes,status,totalAmount,currency,createdAt,updatedAt,items:OrderItem(id,productId,productTitle,productImage,quantity,unitPrice,selectedSize,selectedColor)&order=createdAt.desc`;
 
     const res = await fetch(endpoint, {
       headers: getHeaders(),
@@ -53,19 +53,22 @@ export async function PATCH(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { id, status } = body;
+    const { id, status, paymentStatus } = body;
 
-    if (!id || !status) {
-      return NextResponse.json({ error: "Order ID and status are required" }, { status: 400 });
+    if (!id || (!status && !paymentStatus)) {
+      return NextResponse.json({ error: "Order ID and status or paymentStatus are required" }, { status: 400 });
     }
+
+    const patchBody: Record<string, any> = {
+      updatedAt: new Date().toISOString(),
+    };
+    if (status) patchBody.status = status;
+    if (paymentStatus) patchBody.paymentStatus = paymentStatus;
 
     const res = await fetch(`${SUPABASE_URL}/rest/v1/Order?id=eq.${encodeURIComponent(id)}`, {
       method: "PATCH",
       headers: getHeaders(),
-      body: JSON.stringify({
-        status,
-        updatedAt: new Date().toISOString(),
-      }),
+      body: JSON.stringify(patchBody),
     });
 
     if (!res.ok) {

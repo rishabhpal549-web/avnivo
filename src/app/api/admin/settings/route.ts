@@ -30,13 +30,19 @@ export async function GET() {
 
     const settings = await res.json();
     const settingsMap: Record<string, any> = {};
+    let hasRazorpaySecret = false;
     for (const s of settings) {
+      if (s.key === "razorpayKeySecret") {
+        hasRazorpaySecret = Boolean(s.value && String(s.value).trim().length > 0);
+        continue; // Never expose secret to public GET
+      }
       try {
         settingsMap[s.key] = JSON.parse(s.value);
       } catch {
         settingsMap[s.key] = s.value;
       }
     }
+    settingsMap.hasRazorpaySecret = hasRazorpaySecret;
     return NextResponse.json({ settings: settingsMap });
   } catch {
     return NextResponse.json({ settings: {} });
@@ -51,10 +57,18 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const updates = Object.entries(body).map(([key, value]) => ({
-      key,
-      value: typeof value === "object" ? JSON.stringify(value) : String(value),
-    }));
+    const nowIso = new Date().toISOString();
+    const updates = Object.entries(body)
+      .filter(([key, value]) => {
+        if (key === "hasRazorpaySecret") return false;
+        if (key === "razorpayKeySecret" && (!value || String(value).trim() === "")) return false;
+        return true;
+      })
+      .map(([key, value]) => ({
+        key,
+        value: typeof value === "object" ? JSON.stringify(value) : String(value),
+        updatedAt: nowIso,
+      }));
 
     for (const item of updates) {
       // Upsert via REST (POST with resolution=merge-duplicates)

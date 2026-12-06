@@ -10,6 +10,9 @@ import {
   Mail,
   Shield,
   Share2,
+  CreditCard,
+  Smartphone,
+  Lock,
 } from "lucide-react";
 
 export default function AdminSettingsPage() {
@@ -33,6 +36,15 @@ export default function AdminSettingsPage() {
   const [pinterestUrl, setPinterestUrl] = useState("https://www.pinterest.com/avnivoofficialindia");
   const [instagramUrl, setInstagramUrl] = useState("https://instagram.com/avnivo");
 
+  // On-Website Payment Collection Settings
+  const [upiEnabled, setUpiEnabled] = useState(true);
+  const [merchantUpiId, setMerchantUpiId] = useState("");
+  const [merchantUpiName, setMerchantUpiName] = useState("AVNIVO Store");
+  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
+  const [razorpayKeyId, setRazorpayKeyId] = useState("");
+  const [razorpayKeySecret, setRazorpayKeySecret] = useState("");
+  const [hasRazorpaySecret, setHasRazorpaySecret] = useState(false);
+
   useEffect(() => {
     fetch("/api/admin/settings")
       .then((res) => res.json())
@@ -48,6 +60,12 @@ export default function AdminSettingsPage() {
           if (data.settings.linkedinUrl) setLinkedinUrl(data.settings.linkedinUrl);
           if (data.settings.pinterestUrl) setPinterestUrl(data.settings.pinterestUrl);
           if (data.settings.instagramUrl) setInstagramUrl(data.settings.instagramUrl);
+          if (data.settings.upiEnabled !== undefined) setUpiEnabled(Boolean(data.settings.upiEnabled));
+          if (data.settings.merchantUpiId) setMerchantUpiId(data.settings.merchantUpiId);
+          if (data.settings.merchantUpiName) setMerchantUpiName(data.settings.merchantUpiName);
+          if (data.settings.razorpayEnabled !== undefined) setRazorpayEnabled(Boolean(data.settings.razorpayEnabled));
+          if (data.settings.razorpayKeyId) setRazorpayKeyId(data.settings.razorpayKeyId);
+          if (data.settings.hasRazorpaySecret) setHasRazorpaySecret(true);
         }
       })
       .finally(() => setLoading(false));
@@ -59,24 +77,38 @@ export default function AdminSettingsPage() {
     setSuccess(false);
 
     try {
+      const payload: Record<string, any> = {
+        siteName,
+        tagline,
+        contactEmail,
+        grievanceEmail,
+        defaultLanguage,
+        affiliateDisclosure,
+        youtubeUrl,
+        linkedinUrl,
+        pinterestUrl,
+        instagramUrl,
+        upiEnabled,
+        merchantUpiId: merchantUpiId.trim(),
+        merchantUpiName: merchantUpiName.trim() || "AVNIVO Store",
+        razorpayEnabled,
+        razorpayKeyId: razorpayKeyId.trim(),
+      };
+      if (razorpayKeySecret.trim()) {
+        payload.razorpayKeySecret = razorpayKeySecret.trim();
+      }
+
       const res = await fetch("/api/admin/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          siteName,
-          tagline,
-          contactEmail,
-          grievanceEmail,
-          defaultLanguage,
-          affiliateDisclosure,
-          youtubeUrl,
-          linkedinUrl,
-          pinterestUrl,
-          instagramUrl,
-        }),
+        body: JSON.stringify(payload),
       });
 
       if (res.ok) {
+        if (razorpayKeySecret.trim()) {
+          setHasRazorpaySecret(true);
+          setRazorpayKeySecret("");
+        }
         setSuccess(true);
         setTimeout(() => setSuccess(false), 3000);
       } else {
@@ -239,6 +271,117 @@ export default function AdminSettingsPage() {
                 onChange={(e) => setAffiliateDisclosure(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium focus:outline-none focus:border-secondary"
               />
+            </div>
+
+            {/* On-Website Payment Collection (UPI & Razorpay) */}
+            <div className="bg-blue-50/50 border border-blue-200 rounded-2xl p-5 space-y-5">
+              <div>
+                <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-secondary" />
+                  <span>On-Website Payment Collection (UPI QR &amp; Razorpay Gateway)</span>
+                </h2>
+                <p className="text-slate-600 mt-0.5">
+                  Configure how customers pay directly on your website (avnivo.in) during checkout.
+                </p>
+              </div>
+
+              {/* Direct UPI QR Config */}
+              <div className="bg-white rounded-xl p-4 border border-blue-100 space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <Smartphone className="w-4 h-4 text-emerald-600" />
+                    <span>1. Direct Website UPI QR Code (0% Fees)</span>
+                  </span>
+                  <label className="flex items-center gap-2 font-bold text-emerald-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={upiEnabled}
+                      onChange={(e) => setUpiEnabled(e.target.checked)}
+                      className="rounded text-emerald-600"
+                    />
+                    <span>Enable on Checkout</span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Your Business / Personal UPI ID (VPA)
+                    </label>
+                    <input
+                      type="text"
+                      value={merchantUpiId}
+                      onChange={(e) => setMerchantUpiId(e.target.value)}
+                      placeholder="e.g. yourname@okicici or 9876543210@ybl"
+                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:border-secondary"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Payee Name (Shown in GPay/PhonePe)
+                    </label>
+                    <input
+                      type="text"
+                      value={merchantUpiName}
+                      onChange={(e) => setMerchantUpiName(e.target.value)}
+                      placeholder="AVNIVO Store"
+                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900 focus:outline-none focus:border-secondary"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Customers see a live QR Code + GPay/PhonePe/Paytm Pay Button inside checkout and submit their 12-digit UTR number to confirm payment.
+                </p>
+              </div>
+
+              {/* Razorpay Gateway Config */}
+              <div className="bg-white rounded-xl p-4 border border-blue-100 space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <Lock className="w-4 h-4 text-indigo-600" />
+                    <span>2. Razorpay Auto Checkout (Credit Card, Debit Card, EMI &amp; Auto-UPI)</span>
+                  </span>
+                  <label className="flex items-center gap-2 font-bold text-indigo-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={razorpayEnabled}
+                      onChange={(e) => setRazorpayEnabled(e.target.checked)}
+                      className="rounded text-indigo-600"
+                    />
+                    <span>Enable Razorpay Popup</span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Razorpay Key ID
+                    </label>
+                    <input
+                      type="text"
+                      value={razorpayKeyId}
+                      onChange={(e) => setRazorpayKeyId(e.target.value)}
+                      placeholder="rzp_live_xxxxxxxxxxxx"
+                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-900 focus:outline-none focus:border-secondary"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Razorpay Key Secret {hasRazorpaySecret && <span className="text-emerald-600">(Saved)</span>}
+                    </label>
+                    <input
+                      type="password"
+                      value={razorpayKeySecret}
+                      onChange={(e) => setRazorpayKeySecret(e.target.value)}
+                      placeholder={hasRazorpaySecret ? "Saved securely (leave blank to keep)" : "Enter Key Secret"}
+                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-900 focus:outline-none focus:border-secondary"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Once you paste your Razorpay Key ID &amp; Secret from dashboard.razorpay.com, customers can pay automatically inside AVNIVO using Credit Cards, Debit Cards, EMI, Netbanking &amp; UPI.
+                </p>
+              </div>
             </div>
 
             {/* Official Social Media Profiles */}
