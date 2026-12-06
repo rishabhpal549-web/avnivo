@@ -31,10 +31,21 @@ export async function GET() {
     const settings = await res.json();
     const settingsMap: Record<string, any> = {};
     let hasRazorpaySecret = false;
+    const SECRET_KEYS = new Set([
+      "razorpayKeySecret",
+      "youtubeClientSecret",
+      "youtubeAccessToken",
+      "youtubeRefreshToken",
+      "instagramAppSecret",
+      "instagramAccessToken",
+    ]);
     for (const s of settings) {
       if (s.key === "razorpayKeySecret") {
         hasRazorpaySecret = Boolean(s.value && String(s.value).trim().length > 0);
-        continue; // Never expose secret to public GET
+        continue;
+      }
+      if (SECRET_KEYS.has(s.key)) {
+        continue; // Never expose OAuth/API secrets to public GET
       }
       try {
         settingsMap[s.key] = JSON.parse(s.value);
